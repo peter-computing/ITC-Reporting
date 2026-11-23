@@ -39,7 +39,7 @@
       dataAt: null,          // Date: last successful fetch of rows
       sourceOk: true, failingSince: null,
       // row limit (MaxRows)
-      totalRows: 0, truncated: false, maxRows: 0, serverSummary: null,
+      totalRows: 0, truncated: false, maxRows: 0, serverSummary: null, serverColumns: null,
     };
   }
 
@@ -243,6 +243,7 @@
         t.totalRows = body.totalRows ?? next.length;
         t.maxRows = body.maxRows ?? 0;
         t.serverSummary = t.truncated && Array.isArray(body.summary) ? body.summary : null;
+        t.serverColumns = t.truncated && body.columns ? body.columns : null;
         t.loaded = true;
         t.dirty = false;
         t.error = null;
@@ -282,22 +283,52 @@
     renderFresh();
   }
 
+  // ---------------------------------------------------------------- aggregation
+  // Same meanings as the server's SQL (used when a tab hits MaxRows):
+  //   count    – values that are filled in     distinct – different values
+  //   sum, avg – numbers                       min, max – numbers, dates or text
+  const AGG_LABEL = { count: "Count", distinct: "Distinct", sum: "Total", avg: "Avg", min: "Min", max: "Max" };
+
+  function aggregate(values, agg) {
+    const present = values.filter(v => v != null && v !== "");
+    const nums = present.filter(v => typeof v === "number");
+    switch (agg) {
+      case "count":    return present.length;
+      case "distinct": return new Set(present.map(v => typeof v === "string" ? v.toLowerCase() : String(v))).size;
+      case "sum":      return nums.reduce((a, b) => a + b, 0);
+      case "avg":      return nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : null;
+      case "min":
+      case "max": {
+        if (!present.length) return null;
+        const sorted = [...present].sort(compare);
+        return agg === "min" ? sorted[0] : sorted[sorted.length - 1];
+      }
+      default: return null;
+    }
+  }
+
+  // How to display an aggregate of a column with the given format.
+  const aggFormat = (agg, format) =>
+    agg === "count" || agg === "distinct" ? "number"
+    : agg === "sum" || agg === "avg" ? (NUMERIC.has(format) ? format : "number")
+    : format === "multiline" ? "text" : format;
+
   function renderSummary() {
     const { cfg, rows, fields } = T;
     $("kpis").innerHTML = cfg.summary.map((s, i) => {
       const fromServer = T.serverSummary && i < T.serverSummary.length;
-      const subset = s.match != null && s.field ? rows.filter(r => String(r[s.field]) === String(s.match)) : rows;
-      const nums = s.field ? subset.map(r => r[s.field]).filter(v => typeof v === "number") : [];
+      const matchField = s.matchField || s.field;
+      const subset = s.match != null && matchField ? rows.filter(r => String(r[matchField]) === String(s.match)) : rows;
       const agg = (s.agg || "count").toLowerCase();
-      const value = fromServer ? T.serverSummary[i] :
-        agg === "sum" ? nums.reduce((a, b) => a + b, 0) :
-        agg === "avg" ? (nums.length ? nums.reduce((a, b) => a + b, 0) / nums.length : null) :
-        agg === "min" ? (nums.length ? Math.min(...nums) : null) :
-        agg === "max" ? (nums.length ? Math.max(...nums) : null) :
-        subset.length;
-      const isStatus = s.match != null && fields.find(f => f.field === s.field)?.format === "status";
+      const value = fromServer ? T.serverSummary[i]
+        : !s.field || (agg === "count" && s.match != null) ? subset.length      // rows (matching)
+        : aggregate(subset.map(r => r[s.field]), agg);
+      // A count of one status value gets that status's colored dot in its label.
+      const isStatus = s.match != null && agg === "count" && fields.find(f => f.field === matchField)?.format === "status";
       const label = isStatus ? statusHtml(s.match, s.label) : esc(s.label);
-      return `<div class="card kpi"><div class="label">${label}</div><div class="value">${fmt(value, s.format || "number")}</div></div>`;
+      const field = fields.find(f => f.field === s.field);
+      const format = s.format || (field ? aggFormat(agg, field.format) : "number");
+      return `<div class="card kpi"><div class="label">${label}</div><div class="value">${fmt(value, format)}</div></div>`;
     }).join("");
     $("kpis").hidden = !cfg.summary.length;
   }
@@ -334,7 +365,35 @@
         gridFields.map(f => `<td class="${NUMERIC.has(f.format) ? "num" : ""}">${fmt(r[f.field], f.format)}</td>`).join("")
       }</tr>`;
     }).join("")
-      : `<tr><td colspan="${gridFields.length || 1}" class="empty">${total ? "No matches" : "No data"}</td></tr>`;
+      : `<tr><td colspan="${gridFields.length || 1}" class="empty">${loaded ? "No matches" : "No data"}</td></tr>`;
+    renderFooter(q);
+  }
+
+  // Totals row under the grid, for columns with "Aggregate" in their field config.
+  // It covers the rows shown: all rows, or the filtered ones. When the tab hit its
+  // row limit and nothing is filtered, the values come from SQL over ALL rows.
+  function renderFooter(q) {
+    const foot = $("foot");
+    const cols = T.gridFields.map(f => ({ f, agg: (f.aggregate || "").toLowerCase() }));
+    if (!cols.some(c => AGG_LABEL[c.agg])) { foot.hidden = true; foot.innerHTML = ""; return; }
+
+    const n = nf.number;
+    const useServer = T.truncated && !q && T.serverColumns;
+    const scope = useServer ? `All ${n.format(T.totalRows)} rows`
+      : q ? `${n.format(T.view.length)} filtered row${T.view.length === 1 ? "" : "s"}${T.truncated ? " (of those loaded)" : ""}`
+      : `${n.format(T.view.length)} row${T.view.length === 1 ? "" : "s"}`;
+
+    const cells = cols.map(({ f, agg }, i) => {
+      const cls = NUMERIC.has(f.format) || agg === "count" || agg === "distinct" ? "num" : "";
+      if (!AGG_LABEL[agg])
+        return i === 0 ? `<td class="foot-scope">${esc(scope)}</td>` : `<td></td>`;
+      const value = useServer ? T.serverColumns[f.field] : aggregate(T.view.map(r => r[f.field]), agg);
+      const title = `${AGG_LABEL[agg]} of ${labelOf(f)}, ${scope.toLowerCase()}`;
+      return `<td class="${cls}" title="${esc(title)}"><span class="agg-name">${AGG_LABEL[agg]}</span>${fmt(value, aggFormat(agg, f.format))}</td>`;
+    });
+    // If the first column has its own total, put the scope in its tooltip instead.
+    foot.innerHTML = `<tr>${cells.join("")}</tr>`;
+    foot.hidden = !T.view.length;
   }
 
   function markSelection(scroll = false) {

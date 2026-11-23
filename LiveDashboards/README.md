@@ -171,6 +171,7 @@ A non-currency tab uses `count` tiles and no currency fields, and leaves out `Va
 |---|---|
 | `Format` | `text`, `number`, `currency`, `percent` (0.25 → 25%), `date`, `datetime`, `status`, `boolean`, `multiline` |
 | `Grid` / `Detail` | `true` to show in that place |
+| `Aggregate` | Optional total for this column in the grid's totals row: `count`, `distinct`, `sum`, `avg`, `min`, `max` (see [Aggregations](#aggregations)) |
 
 - Order in the list = order on screen.
 - Columns not listed are hidden.
@@ -209,9 +210,50 @@ When a tab hits its limit:
 
 Suggested limits: about 1,000 for an instant feel, and up to around 5,000 per tab. More tabs don't lower the per-tab limit, because background tabs aren't loaded until you open them. A tighter `WHERE` in `Query` (open items, last 30 days) is often better than a high limit, since nobody scans 5,000 rows.
 
-### Summary tiles
+### Aggregations
 
-`Agg` can be `count`, `sum`, `avg`, `min` or `max`. `Match` limits a tile to rows where `Field` equals that value. Use an empty list to hide a tab's tiles.
+Each tab chooses which columns to aggregate and how, in two places:
+
+**Totals row under the grid.** Add `Aggregate` to any grid field:
+```json
+"Fields": [
+  { "Field": "Department", "Format": "text",     "Aggregate": "distinct" },   // DISTINCT 5
+  { "Field": "Budget",     "Format": "currency", "Aggregate": "sum" },        // TOTAL $266,500
+  { "Field": "DueDate",    "Format": "date",     "Aggregate": "min" }         // MIN Oct 30, 2026
+]
+```
+- The row stays pinned at the bottom of the grid while scrolling.
+- It covers the rows shown, so typing in the filter box recalculates it. The first cell says what it covers ("7 rows", "3 filtered rows").
+- When the tab hit its `MaxRows` limit and nothing is filtered, SQL calculates the totals over **all** rows ("All 8,412 rows").
+- Leave out `Aggregate` on a column to show nothing under it. With no aggregates on a tab, the row doesn't appear.
+
+**Summary tiles above the grid:**
+```json
+"Summary": [
+  { "Label": "Projects",    "Agg": "count" },                                              // all rows
+  { "Label": "Avg budget",  "Agg": "avg",      "Field": "Budget", "Format": "currency" },
+  { "Label": "Departments", "Agg": "distinct", "Field": "Department" },
+  { "Label": "At risk",     "Agg": "count",    "Field": "Status", "Match": "at_risk" },   // rows where Status = at_risk
+  { "Label": "IT spend",    "Agg": "sum",      "Field": "Spent",  "MatchField": "Department", "Match": "IT" },
+  { "Label": "Budget at risk", "Agg": "sum",   "Field": "Budget", "MatchField": "Status", "Match": "at_risk" }
+]
+```
+- `Match` limits a tile to rows where `Field` equals that value. To compare a *different* column, add `MatchField`: "IT spend" above adds up Spent for rows where Department is IT.
+- Tiles always cover all rows: the filter box doesn't change them, and they're calculated by SQL when the tab hits `MaxRows`.
+- `Format` is optional; it defaults to the column's own format (`currency` columns show money, `count` shows a plain number).
+- Use an empty list to hide a tab's tiles.
+
+**Aggregation types** (the same for both):
+
+| Type | Result | Works on |
+|---|---|---|
+| `count` | Number of rows where the column has a value. On a tile with no `Field`: all rows. With `Match`: rows matching. | Any column |
+| `distinct` | Number of different values (ignores upper/lower case, like SQL Server's default) | Any column |
+| `sum` | Total | Numbers |
+| `avg` | Average | Numbers |
+| `min` / `max` | Lowest / highest: earliest/latest date, first/last text alphabetically | Numbers, dates, text |
+
+`sum` and `avg` on a text column, and `min`/`max` on a yes/no (bit) column, are rejected by SQL Server, so that tab shows "Data source unavailable" once it hits its row limit. Use `count` or `distinct` for those columns.
 
 ## Read-only by design
 

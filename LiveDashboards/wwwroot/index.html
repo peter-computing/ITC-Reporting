@@ -101,6 +101,11 @@
   th[aria-sort="ascending"]::after { content: " ▲"; font-size: 9px; }
   th[aria-sort="descending"]::after { content: " ▼"; font-size: 9px; }
   td.num, th.num { text-align: right; }
+  /* totals row (Fields[].Aggregate): stays visible at the bottom of the grid while scrolling */
+  tfoot td { position: sticky; bottom: 0; z-index: 1; background: var(--surface-1); box-shadow: 0 -1px 0 var(--border);
+             border-bottom: 0; font-weight: 600; color: var(--text-primary); }
+  tfoot .agg-name { color: var(--text-muted); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; margin-right: 6px; }
+  tfoot .foot-scope { color: var(--text-secondary); font-weight: 500; font-size: 12px; }
   td.muted { color: var(--text-secondary); }
   tbody tr { cursor: pointer; }
   tbody tr:hover td { background: var(--hover); }
@@ -256,6 +261,7 @@
           <table>
             <thead><tr id="head"></tr></thead>
             <tbody id="rows"></tbody>
+            <tfoot id="foot" hidden></tfoot>
           </table>
         </div>
       </div>

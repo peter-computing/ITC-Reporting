@@ -162,16 +162,27 @@ public sealed class FieldOptions
     public string Format { get; set; } = "text";
     public bool Grid { get; set; } = true;
     public bool Detail { get; set; } = true;
+    /// <summary>
+    /// Optional total shown under this column in the grid's footer row:
+    /// count | distinct | sum | avg | min | max. Covers the rows currently shown (it follows the filter).
+    /// </summary>
+    public string? Aggregate { get; set; }
 }
 
 public sealed class SummaryOptions
 {
     public string Label { get; set; } = "";
-    /// <summary>count | sum | avg | min | max</summary>
+    /// <summary>
+    /// count    – rows (no Field), or rows where Field has a value (with Field)
+    /// distinct – number of different values in Field
+    /// sum | avg – numeric Field;  min | max – numbers, dates or text
+    /// </summary>
     public string Agg { get; set; } = "count";
     public string? Field { get; set; }
-    /// <summary>Only include rows where Field equals this value (e.g. Status = "open").</summary>
+    /// <summary>Only include rows where MatchField (default: Field) equals this value (e.g. Status = "open").</summary>
     public string? Match { get; set; }
+    /// <summary>Column that Match is compared with, when it isn't Field itself (e.g. sum Spent where Department = "IT").</summary>
+    public string? MatchField { get; set; }
     public string? Format { get; set; }
 }
 
@@ -261,77 +272,111 @@ public sealed class RowRepository(IConfiguration config)
             {
                 var row = new Dictionary<string, object?>(r.FieldCount);
                 for (var i = 0; i < r.FieldCount; i++)
-                {
-                    object? v = r.IsDBNull(i) ? null : r.GetValue(i);
-                    var isDate = r.GetDataTypeName(i) == "date";
-                    if (v is DateTime dt)
-                        v = isDate ? dt.ToString("yyyy-MM-dd")                   // plain dates: no time zone shifting
-                            : d.DatesAreUtc ? DateTime.SpecifyKind(dt, DateTimeKind.Utc) : dt;
-                    row[r.GetName(i)] = v;
-                }
+                    row[r.GetName(i)] = ReadValue(r, i, d);
                 rows.Add(row);
             }
         }
 
         var truncated = limited && rows.Count > maxRows;
-        if (!truncated) return new RowsResult(rows, rows.Count, maxRows, false, null);
+        if (!truncated) return new RowsResult(rows, rows.Count, maxRows, false, null, null);
 
         rows.RemoveAt(rows.Count - 1);
-        var (total, summary) = await ReadTotalsAsync(conn, d);
-        return new RowsResult(rows, total, maxRows, true, summary);
+        var (total, summary, columns) = await ReadTotalsAsync(conn, d);
+        return new RowsResult(rows, total, maxRows, true, summary, columns);
     }
 
-    /// <summary>Full row count plus every summary tile, computed in one query over the whole result.</summary>
-    private static async Task<(long Total, List<object?> Summary)> ReadTotalsAsync(SqlConnection conn, DashboardOptions d)
+    /// <summary>Reads one value, normalising dates: DATE → "yyyy-MM-dd" (no time-zone shift), DATETIME → UTC if configured.</summary>
+    private static object? ReadValue(SqlDataReader r, int i, DashboardOptions d)
     {
-        static string Col(string name) => "[" + name.Replace("]", "]]") + "]";
+        object? v = r.IsDBNull(i) ? null : r.GetValue(i);
+        if (v is DateTime dt)
+            v = r.GetDataTypeName(i) == "date" ? dt.ToString("yyyy-MM-dd")
+                : d.DatesAreUtc ? DateTime.SpecifyKind(dt, DateTimeKind.Utc) : dt;
+        return v;
+    }
 
+    private static string Col(string name) => "[" + name.Replace("]", "]]") + "]";
+
+    /// <summary>SQL for one aggregate over <paramref name="val"/> (a column, or a CASE that keeps matching rows only).</summary>
+    private static string? AggregateSql(string agg, string val) => agg switch
+    {
+        "sum"      => $"SUM({val})",
+        "avg"      => $"AVG(CAST({val} AS float))",
+        "min"      => $"MIN({val})",
+        "max"      => $"MAX({val})",
+        "count"    => $"COUNT({val})",          // non-null values
+        "distinct" => $"COUNT(DISTINCT {val})",
+        _ => null,
+    };
+
+    /// <summary>
+    /// Full row count, every summary tile and every column footer total,
+    /// computed in one query over the whole (un-limited) result.
+    /// </summary>
+    private static async Task<(long Total, List<object?> Summary, Dictionary<string, object?> Columns)>
+        ReadTotalsAsync(SqlConnection conn, DashboardOptions d)
+    {
         await using var cmd = new SqlCommand { Connection = conn };
         var parts = new List<string> { "COUNT_BIG(*)" };
+
+        // Summary tiles
         for (var i = 0; i < d.Summary.Count; i++)
         {
             var s = d.Summary[i];
             var hasField = !string.IsNullOrWhiteSpace(s.Field);
+            var matchField = string.IsNullOrWhiteSpace(s.MatchField) ? s.Field : s.MatchField;
             string? cond = null;
-            if (hasField && s.Match is not null)
+            if (!string.IsNullOrWhiteSpace(matchField) && s.Match is not null)
             {
-                cond = $"CAST({Col(s.Field!)} AS nvarchar(4000)) = @m{i}";
+                cond = $"CAST({Col(matchField!)} AS nvarchar(4000)) = @m{i}";
                 cmd.Parameters.Add($"@m{i}", SqlDbType.NVarChar, 4000).Value = s.Match;
             }
             var agg = (s.Agg ?? "count").ToLowerInvariant();
-            var col = hasField ? Col(s.Field!) : "NULL";
-            var val = cond is null ? col : $"CASE WHEN {cond} THEN {col} END";
-            parts.Add(agg switch
+            string sql;
+            if (agg == "count" && cond is not null)
+                sql = $"SUM(CASE WHEN {cond} THEN 1 ELSE 0 END)";                 // rows matching
+            else if (!hasField)
+                sql = "COUNT_BIG(*)";                                            // plain row count
+            else
             {
-                "sum" when hasField => $"SUM({val})",
-                "avg" when hasField => $"AVG(CAST({val} AS float))",
-                "min" when hasField => $"MIN({val})",
-                "max" when hasField => $"MAX({val})",
-                _ when cond is not null => $"SUM(CASE WHEN {cond} THEN 1 ELSE 0 END)",
-                _ => "COUNT_BIG(*)",
-            });
+                var val = cond is null ? Col(s.Field!) : $"CASE WHEN {cond} THEN {Col(s.Field!)} END";
+                sql = AggregateSql(agg, val) ?? "COUNT_BIG(*)";
+            }
+            parts.Add(sql);
         }
+
+        // Column footer totals
+        var columnFields = d.Fields
+            .Where(f => !string.IsNullOrWhiteSpace(f.Aggregate) && AggregateSql(f.Aggregate!.ToLowerInvariant(), "x") is not null)
+            .ToList();
+        foreach (var f in columnFields)
+            parts.Add(AggregateSql(f.Aggregate!.ToLowerInvariant(), Col(f.Field))!);
+
         cmd.CommandText = $"SELECT {string.Join(", ", parts)} FROM ({d.Query}) AS q";
 
         await using var r = await cmd.ExecuteReaderAsync();
         await r.ReadAsync();
         var total = Convert.ToInt64(r.GetValue(0));
         var summary = new List<object?>(d.Summary.Count);
-        for (var i = 1; i < r.FieldCount; i++) summary.Add(r.IsDBNull(i) ? null : r.GetValue(i));
-        return (total, summary);
+        for (var i = 0; i < d.Summary.Count; i++) summary.Add(ReadValue(r, 1 + i, d));
+        var columns = new Dictionary<string, object?>();
+        for (var j = 0; j < columnFields.Count; j++) columns[columnFields[j].Field] = ReadValue(r, 1 + d.Summary.Count + j, d);
+        return (total, summary, columns);
     }
 }
 
 /// <summary>
-/// Rows for one tab. When <c>Truncated</c>, <c>TotalRows</c> is the full count and
-/// <c>Summary</c> holds each summary tile's value (in config order) over all rows.
+/// Rows for one tab. When <c>Truncated</c>, <c>TotalRows</c> is the full count,
+/// <c>Summary</c> holds each summary tile's value (in config order) and
+/// <c>Columns</c> each column footer total (by field name), all over ALL rows.
 /// </summary>
 public sealed record RowsResult(
     List<Dictionary<string, object?>> Rows,
     long TotalRows,
     int MaxRows,
     bool Truncated,
-    List<object?>? Summary);
+    List<object?>? Summary,
+    Dictionary<string, object?>? Columns = null);
 
 // ===========================================================================
 // Change watcher. Each tab is checked on its own schedule (its PollMs, or the
