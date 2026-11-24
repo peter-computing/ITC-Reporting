@@ -609,6 +609,132 @@
 
   setInterval(() => { if (T?.selectedKey != null && T.cfg) renderDetail(); }, 30000);
 
+  // ---------------------------------------------------------------- export (Excel / PDF)
+  // Exports what's on screen: the rows shown (filter + sort), the tab's formats,
+  // the summary tiles and the totals row. Excel gets every field with "Export"
+  // not false (grid and detail-only); PDF gets the grid columns.
+  const STATUS_HEX = { "var(--good)": "#0ca30c", "var(--warning)": "#fab219", "var(--critical)": "#d03b3b", "var(--series-1)": "#2a78d6" };
+
+  function plainText(v, format) {
+    if (v == null || v === "") return "";
+    if (format === "status") return statusStyle(v).label;
+    const div = document.createElement("div");
+    div.innerHTML = fmt(v, format === "multiline" ? "text" : format);
+    return div.textContent;
+  }
+
+  function excelValue(v, format) {
+    if (v == null || v === "") return null;
+    switch (format) {
+      case "number": case "currency": case "percent": return typeof v === "number" ? v : String(v);
+      case "date": {
+        const [y, m, d] = String(v).slice(0, 10).split("-").map(Number);
+        return y ? Date.UTC(y, m - 1, d) / 864e5 + 25569 : String(v);          // Excel serial date
+      }
+      case "datetime": {
+        const d = new Date(v);
+        return isNaN(d) ? String(v) : (d.getTime() - d.getTimezoneOffset() * 6e4) / 864e5 + 25569;   // local time, as shown
+      }
+      case "status":  return statusStyle(v).label;
+      case "boolean": return v === true || v === 1 || v === "true";
+      default:        return String(v);
+    }
+  }
+
+  function exportSpec(kind) {
+    const q = $("search").value.trim();
+    const fields = (kind === "xlsx" ? T.fields : T.gridFields).filter(f => f.export !== false);
+    const n = nf.number, now = new Date();
+
+    const rows = T.view.map(r => fields.map(f => {
+      const v = r[f.field];
+      if (v == null || v === "") return null;
+      const cell = { v: excelValue(v, f.format), t: plainText(v, f.format) };
+      if (f.format === "status") {
+        const st = statusStyle(v);
+        cell.dot = st.outline ? { stroke: "#77766f" } : { fill: STATUS_HEX[st.css] || st.css };
+      }
+      return cell;
+    }));
+
+    // Totals row: same values as the grid footer. Excel gets live SUBTOTAL formulas
+    // (they follow Excel's own filter), except where SQL computed them over all rows.
+    let totals = null;
+    if (fields.some(f => AGG_LABEL[(f.aggregate || "").toLowerCase()])) {
+      const useServer = T.truncated && !q && T.serverColumns;
+      const SUBTOTAL = { sum: 109, avg: 101, min: 105, max: 104, count: 103 };
+      totals = {
+        label: useServer ? `Total (all ${n.format(T.totalRows)} rows)` : `Total (${n.format(T.view.length)} rows)`,
+        cells: fields.map(f => {
+          const agg = (f.aggregate || "").toLowerCase();
+          if (!AGG_LABEL[agg]) return null;
+          const value = useServer ? T.serverColumns[f.field] : aggregate(T.view.map(r => r[f.field]), agg);
+          const format = aggFormat(agg, f.format);
+          const kindName = { currency: "currency", percent: "percent", date: "date", datetime: "datetime", number: "number" }[format] || "text";
+          const numericCol = NUMERIC.has(f.format) || f.format === "date" || f.format === "datetime";
+          const formula = !useServer && SUBTOTAL[agg] && (agg === "count" || numericCol) ? SUBTOTAL[agg] : null;
+          return { v: excelValue(value, format), t: `${AGG_LABEL[agg]} ${plainText(value, format)}`.trim(), kind: kindName, formula };
+        }),
+      };
+    }
+
+    const loaded = T.rows.length, shown = T.view.length;
+    const rowsText = T.truncated
+      ? `${n.format(shown)} of ${n.format(loaded)} loaded (${n.format(T.totalRows)} in the source, row limit ${n.format(T.maxRows)})`
+      : shown === loaded ? n.format(loaded) : `${n.format(shown)} of ${n.format(loaded)}`;
+    const sortField = T.fields.find(f => f.field === T.sort.key);
+    const tiles = [...$("kpis").querySelectorAll(".kpi")].map(k => {
+      const label = k.querySelector(".label").cloneNode(true);
+      label.querySelectorAll(".status-icon").forEach(x => x.remove());
+      return { label: label.textContent.trim(), text: k.querySelector(".value").textContent.trim() };
+    });
+
+    return {
+      title: T.title, appTitle, sheetName: T.title, exportedAt: now, currencyCode: T.cfg.currencyCode,
+      info: [
+        ["Rows", rowsText],
+        ["Filter", q ? `"${q}"` : null],
+        ["Sorted by", sortField ? `${labelOf(sortField)} (${T.sort.dir > 0 ? "ascending" : "descending"})` : null],
+        ["Data as of", T.refreshedAt ? dtLong.format(T.refreshedAt) : null],
+        ["Exported", dtLong.format(now)],
+      ],
+      tiles, totals, rows,
+      columns: fields.map(f => ({ label: labelOf(f), format: f.format, numeric: NUMERIC.has(f.format) })),
+      footer: `${appTitle} · ${T.title} · exported ${dtFmt.format(now)}`,
+    };
+  }
+
+  function exportFileName(ext) {
+    const d = new Date(), p2 = v => String(v).padStart(2, "0");
+    const stamp = `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}${p2(d.getMinutes())}`;
+    return `${T.title} ${stamp}.${ext}`.replace(/[\\/:*?"<>|]+/g, "-");
+  }
+
+  let toastTimer = null;
+  function toast(msg) {
+    const el = $("toast");
+    el.textContent = msg; el.hidden = false;
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.hidden = true; }, 8000);
+  }
+
+  async function runExport(kind, btn) {
+    if (!T?.cfg || !T.loaded || btn.disabled) return;
+    const label = btn.lastChild.textContent;
+    btn.disabled = true; btn.lastChild.textContent = " Exporting…";
+    try {
+      const spec = exportSpec(kind);
+      const blob = kind === "xlsx" ? await LiveExport.xlsx(spec) : await LiveExport.pdf(spec);
+      LiveExport.download(blob, exportFileName(kind));
+    } catch (err) {
+      console.error(err);
+      toast(`Couldn't create the ${kind === "xlsx" ? "Excel" : "PDF"} file: ${err.message}`);
+    } finally {
+      btn.disabled = false; btn.lastChild.textContent = label;
+    }
+  }
+  $("exportXlsx").addEventListener("click", e => runExport("xlsx", e.currentTarget));
+  $("exportPdf").addEventListener("click", e => runExport("pdf", e.currentTarget));
+
   // ---------------------------------------------------------------- auto-rotation
   // Cycles through the tabs every IntervalSeconds (or a tab's RotationSeconds).
   // A click, key press, scroll or touch pauses it for PauseOnInteractionSeconds,

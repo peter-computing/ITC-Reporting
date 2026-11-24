@@ -131,7 +131,11 @@
   .workspace.no-detail { grid-template-columns: minmax(0, 1fr); }
   .workspace.no-detail .detail { display: none; }
 
-  .tool-group { display: flex; align-items: center; gap: 8px; }
+  .tool-group { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+  .tool-btn[disabled] { opacity: .6; cursor: progress; }
+  .toast { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); z-index: 20; max-width: min(560px, 90vw);
+           background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--border); border-left: 3px solid var(--critical);
+           border-radius: 8px; padding: 10px 14px; font-size: 13px; box-shadow: 0 6px 24px rgb(0 0 0 / .18); }
   .tool-btn {
     display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 6px; cursor: pointer;
     border: 1px solid var(--border); background: var(--surface-0); color: var(--text-secondary); font: inherit; font-size: 13px; font-weight: 600;
@@ -248,6 +252,14 @@
           <span class="count" id="count"></span>
           <div class="tool-group">
             <input type="search" id="search" placeholder="Filter…" aria-label="Filter rows">
+            <button type="button" class="tool-btn" id="exportXlsx" title="Download the rows shown as an Excel file">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 2v8m-3.5-3.5L8 10l3.5-3.5M2.75 12.5v1h10.5v-1"/></svg>
+              Excel
+            </button>
+            <button type="button" class="tool-btn" id="exportPdf" title="Download the rows shown as a PDF">
+              <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M8 2v8m-3.5-3.5L8 10l3.5-3.5M2.75 12.5v1h10.5v-1"/></svg>
+              PDF
+            </button>
             <button type="button" class="tool-btn" id="toggleDetail" aria-pressed="true" aria-controls="detailPane"
                     title="Show or hide the detail pane (Enter on a row opens it)">
               <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
@@ -273,9 +285,11 @@
     </section>
   </div>
   </div>
+  <div class="toast" id="toast" role="alert" hidden></div>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@microsoft/signalr@8.0.7/dist/browser/signalr.min.js"></script>
+<script src="export.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

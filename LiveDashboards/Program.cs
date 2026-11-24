@@ -167,6 +167,8 @@ public sealed class FieldOptions
     /// count | distinct | sum | avg | min | max. Covers the rows currently shown (it follows the filter).
     /// </summary>
     public string? Aggregate { get; set; }
+    /// <summary>Include this column in Excel/PDF exports (default true). Excel gets every exported field; PDF the grid columns.</summary>
+    public bool Export { get; set; } = true;
 }
 
 public sealed class SummaryOptions

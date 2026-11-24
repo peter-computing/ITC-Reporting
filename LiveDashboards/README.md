@@ -40,6 +40,23 @@ The demo has two tabs, each reading from a separate database:
 
 The same `Install-IIS.ps1` call updates an existing install. See **`deploy/README-IIS.md`** for prerequisites, the install options (sub-path or dedicated site, service account, sign-in), SQL permissions, HTTPS and troubleshooting.
 
+## Export to Excel and PDF
+
+Every tab has **Excel** and **PDF** buttons in the grid toolbar. They export **what you see**: the rows shown (with the current filter and sort), in the tab's formats, plus its summary tiles and totals row. The file is built in the browser, so nothing extra is installed on the server and no extra queries hit the database.
+
+| | Excel (`.xlsx`) | PDF |
+|---|---|---|
+| Columns | Every field with `"Export"` not `false`, including detail-only fields (Owner, Notes…) | The grid columns |
+| Values | Real numbers, money and dates with Excel formats, so they sort, filter and sum in Excel | As displayed, with colored status dots |
+| Layout | Frozen header row with filters, column widths fitted to the content, notes wrapped | Landscape Letter; the header repeats on every page, with page numbers |
+| Totals row | Live `SUBTOTAL` formulas, which also follow Excel's own filter (distinct counts and text min/max are values) | As in the grid |
+| Extras | An *Export info* sheet: rows, filter, sort, data time, export time, and the summary tiles | The same details and tiles at the top of page 1 |
+
+- Files are named after the tab and the time, e.g. `Project budgets 2026-11-23 1428.xlsx`.
+- When a tab hit its `MaxRows` limit, the export contains the rows loaded, and says so ("1,000 of 8,412 rows"). The totals row and tiles still cover all rows.
+- To keep a column out of exports (an internal ID, say), add `"Export": false` to that field.
+- The PDF uses the standard Helvetica font, so characters outside Western European languages (for example Chinese or Cyrillic) appear as `?`. Excel keeps every character.
+
 ## Auto-rotate
 
 The dashboard can cycle through the tabs on its own, which is handy on a wall screen or TV.
@@ -171,6 +188,7 @@ A non-currency tab uses `count` tiles and no currency fields, and leaves out `Va
 |---|---|
 | `Format` | `text`, `number`, `currency`, `percent` (0.25 → 25%), `date`, `datetime`, `status`, `boolean`, `multiline` |
 | `Grid` / `Detail` | `true` to show in that place |
+| `Export` | `false` to leave this column out of Excel/PDF exports (default `true`) |
 | `Aggregate` | Optional total for this column in the grid's totals row: `count`, `distinct`, `sum`, `avg`, `min`, `max` (see [Aggregations](#aggregations)) |
 
 - Order in the list = order on screen.
@@ -277,6 +295,7 @@ Each tab chooses which columns to aggregate and how, in two places:
 | `appsettings.json` | Connection strings and all tab configuration |
 | `wwwroot/index.html` | Layout and styles (follows the OS light or dark setting) |
 | `wwwroot/app.js` | Tabs, grid, detail pane, tiles, live updates |
+| `wwwroot/export.js` | Excel and PDF export, written in the browser with no libraries |
 | `db/setup.sql` | Two demo databases |
 | `db/test-external-change.sql` | Statements to test live updates on both tabs |
 | `web.config` | IIS hosting settings (in-process, WebSockets, no caching of the page) |
