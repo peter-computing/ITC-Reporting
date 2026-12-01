@@ -194,6 +194,16 @@
   .tabs button[aria-selected="true"] .tab-short { background: var(--selected-edge); color: #fff; }
   .tab-full { min-width: 0; }
 
+  /* sidebar menu (Edit dashboards) */
+  .sb-menu { border-top: 1px solid var(--border); padding: 6px 8px 8px; }
+  .sb-link { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 8px; color: var(--text-secondary); text-decoration: none; font-size: 13px; }
+  .sb-link:hover { background: var(--hover); color: var(--text-primary); }
+  .sb-link:focus-visible { outline: 2px solid var(--selected-edge); outline-offset: -2px; }
+  .sb-link svg { width: 16px; height: 16px; flex: none; }
+  .body.sb-collapsed .sb-menu { padding: 6px; }
+  .body.sb-collapsed .sb-link { justify-content: center; padding: 8px 0; }
+  .body.sb-collapsed .sb-link-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
   /* collapsed: a slim rail of badges; full titles stay available to screen readers and as tooltips */
   .body.sb-collapsed { grid-template-columns: 64px minmax(0, 1fr); }
   .body.sb-collapsed .sidebar-head { justify-content: center; padding: 10px 0 6px; }
@@ -247,6 +257,8 @@
     .body.sb-collapsed .tab-full { position: static; width: auto; height: auto; clip: auto; }
     .body.sb-collapsed .tabs button { padding: 6px 10px; }
     .tabs { flex-direction: row; overflow-x: auto; padding: 4px; }
+    .sb-menu { border-top: 0; border-left: 1px solid var(--border); padding: 4px; }
+    .sb-link-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
     .tabs button { width: auto; white-space: nowrap; }
     .tabs button[aria-selected="true"]::before { left: 8px; right: 8px; top: auto; bottom: 0; width: auto; height: 3px; border-radius: 3px 3px 0 0; }
   }

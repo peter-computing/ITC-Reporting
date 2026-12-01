@@ -174,6 +174,7 @@
         <span class="tab-full">${esc(t.title || t.id)}</span>${t.dirty && t !== T ? `<span class="tab-dot" title="Updated since you last viewed it"></span><span class="sr-only"> (updated)</span>` : ""}
       </button>`).join("");
     $("sidebar").hidden = tabs.size < 2;
+    updateEditEntry();
     rotation.render();
   }
 
@@ -947,9 +948,18 @@
     }
   }
 
-  // Show "Edit dashboards" to editors and admins (and as a sign-in entry point when roles are set up).
+  // "Edit dashboards" menu entry for editors and admins (and as a sign-in entry point once roles are set up;
+  // the editor itself signs people in and turns away anyone without the Editor or Admin role).
+  // It sits at the bottom of the sidebar; when there's no sidebar (one tab), it shows in the header instead.
+  let canOpenEditor = false;
+  function updateEditEntry() {
+    const sidebarShown = !$("sidebar").hidden;
+    $("sbMenu").hidden = !canOpenEditor || !sidebarShown;
+    $("editLink").hidden = !canOpenEditor || sidebarShown;
+  }
   fetch("api/me", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(me => {
-    if (me && (me.canEdit || (me.signInAvailable && me.editorsConfigured && !me.name))) $("editLink").hidden = false;
+    canOpenEditor = !!me && (me.canEdit || (me.signInAvailable && me.editorsConfigured && !me.name));
+    updateEditEntry();
   }).catch(() => { /* not critical */ });
 
   (async () => {
