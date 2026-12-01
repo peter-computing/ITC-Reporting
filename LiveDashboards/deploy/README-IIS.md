@@ -105,7 +105,16 @@ This:
 
 It is remembered: later updates keep the editor on without the switch.
 
-Then, **on the IIS server**, open `http://localhost/<app>/editor.html`, go to **Security**, and add yourself (or your admin group) to **Admin**, and your power users to **Editor**. Until an admin is set, only requests from the server itself get admin rights.
+Then set the first admin, using either option:
+
+- **From the installer** (easiest; works without browsing on the server):
+  ```powershell
+  .\Install-IIS.ps1 -Name DwDashboard -EnableEditor -EditorAdmins "CONTOSO\peter","CONTOSO\BI Admins"
+  ```
+  This is applied only while no admin is set yet. It also adds the `Security` section to an older `appsettings.json` that doesn't have one.
+- **On the IIS server**, open `http://localhost/<app>/editor.html` (or the server's own name) and use **Security**. Until an admin is set, only requests from the server itself get admin rights.
+
+Afterwards, add your power users to **Editor** from the editor's **Security** page.
 
 > If you use `-WindowsAuth` or `-AllowGroups`, sign-in is already on; `-EnableEditor` then only adds the write permissions.
 

@@ -302,7 +302,7 @@ Set in `LiveDashboards:Security:Roles`, or from the editor's **Security** page. 
 }
 ```
 
-**First-time setup:** while the Admin list is empty, anyone opening the editor **on the IIS server itself** (`http://localhost/...`) is treated as an admin. Use **Security** to add yourself or your admin group. From then on the localhost exception no longer applies.
+**First-time setup:** run the installer with `-EditorAdmins "DOMAIN\you"`, or put your account in the `Admin` list above. Alternatively, while the Admin list is empty, anyone opening the editor **on the IIS server itself** is treated as an admin and can use **Security**. From then on that exception no longer applies.
 
 ### How changes are saved
 

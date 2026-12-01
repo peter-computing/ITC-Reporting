@@ -319,6 +319,7 @@ public static class EditorApi
                 CanAdmin = role >= AppRole.Admin,
                 SignInAvailable = SecurityEnv.WindowsAuth,
                 EditorsConfigured = m.Editor.Count + m.Admin.Count > 0,
+                AdminsConfigured = m.Admin.Count > 0,
                 FirstTimeSetup = m.Admin.Count == 0 && RoleService.IsLocal(ctx),
             });
         });

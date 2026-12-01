@@ -63,8 +63,14 @@ public sealed class RoleService(IOptionsMonitor<AppOptions> options, ILogger<Rol
 
     public static bool IsLocal(HttpContext ctx)
     {
+        // localhost, or the server's own name/address (the request comes from one of its own IPs)
         var ip = ctx.Connection.RemoteIpAddress;
-        return ip is not null && IPAddress.IsLoopback(ip);
+        if (ip is null) return false;
+        if (IPAddress.IsLoopback(ip)) return true;
+        var local = ctx.Connection.LocalIpAddress;
+        if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
+        if (local is not null && local.IsIPv4MappedToIPv6) local = local.MapToIPv4();
+        return local is not null && ip.Equals(local);
     }
 
     /// <summary>True if the user is listed by name, belongs to a listed group, or the list contains "*".</summary>

@@ -65,6 +65,13 @@
   async function start() {
     try { S.me = await api("GET", "api/me?signin=true"); }
     catch (err) { return fatal(`Couldn't check your access: ${err.message}`); }
+    if (!S.me.canEdit && !S.me.adminsConfigured && S.me.name) {
+      return fatal(`No admin has been set up yet, and you're signed in as <b>${esc(S.me.name)}</b>.</p>
+        <p>To make yourself the first admin, do one of these:</p>
+        <ul><li>Open this page on the IIS server itself (http://localhost/…), then use <b>Security</b>.</li>
+        <li>Or re-run the installer with <code>-EditorAdmins "${esc(S.me.name)}"</code>.</li>
+        <li>Or edit <code>appsettings.json</code> on the server and set <code>"Admin": [ "${esc(S.me.name.replace(/\\/g, "\\\\"))}" ]</code> under <code>Security</code> &gt; <code>Roles</code>. It applies within a few seconds; then reload this page.</li></ul><p>`);
+    }
     if (!S.me.canEdit) {
       return fatal(S.me.name
         ? `You're signed in as ${esc(S.me.name)}, but you don't have the Editor or Admin role. Ask an admin to add you.`

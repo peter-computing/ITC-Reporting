@@ -74,6 +74,11 @@
     The first Admin is added from the server itself: open http://localhost/<app>/editor.html
     on the IIS server and use Security.
 
+.PARAMETER EditorAdmins
+    AD users or groups (DOMAIN\name) to make dashboard-editor Admins, for example
+    -EditorAdmins "CONTOSO\peter","CONTOSO\BI Admins". Only applied while appsettings.json
+    has no Admins yet; after that, manage roles in the editor's Security page.
+
 .PARAMETER WindowsAuth
     Require Windows sign-in (any domain user). Turns off anonymous access.
 
@@ -126,6 +131,7 @@ param(
     [switch] $ResetAppPool,
     [switch] $WindowsAuth,
     [switch] $EnableEditor,
+    [string[]] $EditorAdmins = @(),
     [string[]] $AllowGroups = @(),
     [switch] $OverwriteConfig,
     [switch] $InstallMissingFeatures
@@ -382,6 +388,33 @@ foreach ($cfg in @("appsettings.json", "appsettings.Production.json")) {
     }
 }
 if ($isUpdate -and -not $OverwriteConfig) { Write-Ok "Kept the existing appsettings.json" }
+
+if ($EditorAdmins.Count -gt 0) {
+    if (-not $EnableEditor) { $EnableEditor = [switch]$true }
+    $settingsFile = Join-Path $InstallPath "appsettings.json"
+    $text = [IO.File]::ReadAllText($settingsFile)
+    # Only fill an empty Admin list, editing the text in place so the file's layout and comments stay.
+    $emptyAdmin = [regex]'"Admin"\s*:\s*\[\s*\]'
+    $quoted = ($EditorAdmins | ForEach-Object { '"' + ($_.Trim() -replace '\\', '\\' -replace '"', '\"') + '"' }) -join ", "
+    $section  = [regex]'"LiveDashboards"\s*:\s*\{'
+    $adminsJson = '"Admin": [ ' + $quoted + ' ]'
+    $changed = $false
+    if ($emptyAdmin.IsMatch($text)) {
+        $text = $emptyAdmin.Replace($text, [Text.RegularExpressions.MatchEvaluator]{ param($m) $adminsJson }, 1)
+        $changed = $true
+    } elseif ($text -notmatch '"Security"\s*:' -and $section.IsMatch($text)) {
+        # Settings file from before the editor existed: add the Security section.
+        $insert = '"LiveDashboards": {' + "`r`n" + '    "Security": { "Roles": { "Viewer": [], "Editor": [], ' + $adminsJson + ' } },'
+        $text = $section.Replace($text, [Text.RegularExpressions.MatchEvaluator]{ param($m) $insert }, 1)
+        $changed = $true
+    }
+    if ($changed) {
+        [IO.File]::WriteAllText($settingsFile, $text, (New-Object Text.UTF8Encoding $false))
+        Write-Ok ("Dashboard editor Admins: " + ($EditorAdmins -join ", "))
+    } else {
+        Write-Ok "Editor Admins already set in appsettings.json; -EditorAdmins ignored (use the editor's Security page)"
+    }
+}
 
 # ---------------------------------------------------------------- permissions
 Write-Step "Setting folder permissions for $identity"
