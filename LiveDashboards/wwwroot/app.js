@@ -129,11 +129,13 @@
   }
 
   // ---------------------------------------------------------------- tabs
+  let noTabsReason = null;
   async function loadTabList() {
     const res = await fetch("api/dashboards", { cache: "no-store" });
     if (res.status === 403) throw new Error("you don't have access to these dashboards. Ask an admin to add you to the Viewer role.");
     if (!res.ok) throw new Error(`Dashboards: HTTP ${res.status}`);
     const data = await res.json();
+    noTabsReason = data.problem || null;
     appTitle = data.title || appTitle;
     rotation.configure(data.rotation);
     $("title").textContent = appTitle;
@@ -177,7 +179,7 @@
 
   async function activate(id, { pushHash = true, auto = false } = {}) {
     const next = tabs.get(id) || tabs.values().next().value;
-    if (!next) { showError("No dashboards are configured. Add one under LiveDashboards:Dashboards in appsettings.json."); return; }
+    if (!next) { showError(noTabsReason || "No dashboards are configured. Add one under LiveDashboards:Dashboards in appsettings.json."); return; }
     const prev = T;
     if (prev && prev !== next) prev.search = $("search").value;
     T = next;

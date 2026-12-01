@@ -65,11 +65,13 @@ app.UseAuthentication();
 app.UseAuthorization();
 
 // Tab list
-app.MapGet("/api/dashboards", (IOptionsMonitor<AppOptions> o) => Results.Ok(new
+app.MapGet("/api/dashboards", (IOptionsMonitor<AppOptions> o, IWebHostEnvironment env) => Results.Ok(new
 {
     o.CurrentValue.Title,
     o.CurrentValue.Rotation,
-    Dashboards = o.CurrentValue.Dashboards.Select(d => new { d.Id, d.Title, d.ShortTitle, d.RotationSeconds, d.IncludeInRotation })
+    Dashboards = o.CurrentValue.Dashboards.Select(d => new { d.Id, d.Title, d.ShortTitle, d.RotationSeconds, d.IncludeInRotation }),
+    // When no tabs loaded, say why (the settings file is missing, unreadable or has no tabs).
+    Problem = o.CurrentValue.Dashboards.Count == 0 ? SettingsCheck.Explain(env.ContentRootPath) : null
 })).RequireAuthorization(Policies.Viewer);
 
 // One tab's display settings (never exposes SQL or connection strings)
@@ -519,5 +521,37 @@ public sealed class ChangeWatcher(
         for (var i = 0; i < r.FieldCount; i++)
             parts[i] = r.IsDBNull(i) ? "null" : Convert.ToString(r.GetValue(i)) ?? "";
         return string.Join('|', parts);
+    }
+}
+
+
+/// <summary>Explains an empty tab list: settings file missing, unreadable by the app pool, invalid, or without tabs.</summary>
+static class SettingsCheck
+{
+    public static string Explain(string contentRoot)
+    {
+        var path = Path.Combine(contentRoot, "appsettings.json");
+        var account = Environment.UserDomainName + "\\" + Environment.UserName;
+        string text;
+        try
+        {
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(fs);
+            text = reader.ReadToEnd();
+        }
+        catch (FileNotFoundException) { return $"There is no appsettings.json in the site folder ({contentRoot})."; }
+        catch (DirectoryNotFoundException) { return $"The site folder ({contentRoot}) can't be found."; }
+        catch (UnauthorizedAccessException) { return $"The app runs as {account}, which isn't allowed to read {path}. Give that account Read (or Modify, for the editor) on the file, then recycle the app pool."; }
+        catch (IOException ex) { return $"{path} couldn't be read: {ex.Message}"; }
+        try
+        {
+            var root = System.Text.Json.Nodes.JsonNode.Parse(text, documentOptions: new() { CommentHandling = System.Text.Json.JsonCommentHandling.Skip, AllowTrailingCommas = true })?.AsObject();
+            var live = root?.FirstOrDefault(p => string.Equals(p.Key, "LiveDashboards", StringComparison.OrdinalIgnoreCase)).Value as System.Text.Json.Nodes.JsonObject;
+            if (live is null) return $"{path} has no \"LiveDashboards\" section.";
+            var tabs = live.FirstOrDefault(p => string.Equals(p.Key, "Dashboards", StringComparison.OrdinalIgnoreCase)).Value as System.Text.Json.Nodes.JsonArray;
+            if (tabs is not { Count: > 0 }) return $"{path} has no tabs under LiveDashboards:Dashboards.";
+            return $"{path} has {tabs.Count} tab(s) but they weren't loaded. Recycle the app pool; if that doesn't help, check the Windows Application event log.";
+        }
+        catch (System.Text.Json.JsonException ex) { return $"{path} isn't valid JSON: {ex.Message}"; }
     }
 }
