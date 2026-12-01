@@ -528,6 +528,16 @@ public sealed class ChangeWatcher(
 /// <summary>Explains an empty tab list: settings file missing, unreadable by the app pool, invalid, or without tabs.</summary>
 static class SettingsCheck
 {
+    /// <summary>
+    /// A top-level section that holds tabs but isn't spelled "LiveDashboards" (e.g. "LiveDashboard"),
+    /// so the app ignores it. Returns its name, or null.
+    /// </summary>
+    public static string? MisnamedSection(System.Text.Json.Nodes.JsonObject? root) =>
+        root?.Where(p => !string.Equals(p.Key, "LiveDashboards", StringComparison.OrdinalIgnoreCase)
+                         && p.Value is System.Text.Json.Nodes.JsonObject o
+                         && o.Any(c => string.Equals(c.Key, "Dashboards", StringComparison.OrdinalIgnoreCase)))
+             .Select(p => p.Key).FirstOrDefault();
+
     public static string Explain(string contentRoot)
     {
         var path = Path.Combine(contentRoot, "appsettings.json");
@@ -547,6 +557,8 @@ static class SettingsCheck
         {
             var root = System.Text.Json.Nodes.JsonNode.Parse(text, documentOptions: new() { CommentHandling = System.Text.Json.JsonCommentHandling.Skip, AllowTrailingCommas = true })?.AsObject();
             var live = root?.FirstOrDefault(p => string.Equals(p.Key, "LiveDashboards", StringComparison.OrdinalIgnoreCase)).Value as System.Text.Json.Nodes.JsonObject;
+            if (MisnamedSection(root) is { } wrong)
+                return $"{path} has its tabs under \"{wrong}\", but the section must be named \"LiveDashboards\". Rename it (and merge any second \"LiveDashboards\" section into it).";
             if (live is null) return $"{path} has no \"LiveDashboards\" section.";
             var tabs = live.FirstOrDefault(p => string.Equals(p.Key, "Dashboards", StringComparison.OrdinalIgnoreCase)).Value as System.Text.Json.Nodes.JsonArray;
             if (tabs is not { Count: > 0 }) return $"{path} has no tabs under LiveDashboards:Dashboards.";

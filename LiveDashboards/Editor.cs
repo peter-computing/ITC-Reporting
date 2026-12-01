@@ -341,6 +341,8 @@ public static class EditorApi
             var envFile = Path.Combine(store.ContentRoot, $"appsettings.{store.EnvironmentName}.json");
             if (File.Exists(envFile) && File.ReadAllText(envFile).Contains("\"Dashboards\"", StringComparison.OrdinalIgnoreCase))
                 warnings.Add($"appsettings.{store.EnvironmentName}.json also defines dashboards and overrides what the editor publishes.");
+            if (SettingsCheck.MisnamedSection(root) is { } wrong)
+                warnings.Add($"appsettings.json has tabs under \"{wrong}\", which the app ignores: the section must be named \"LiveDashboards\". Rename it and merge any second \"LiveDashboards\" section into it.");
             if (!SecurityEnv.WindowsAuth)
                 warnings.Add("IIS Windows Authentication is off, so nobody can sign in; only first-time setup from the server works. Re-run Install-IIS.ps1 with -EnableEditor.");
 
