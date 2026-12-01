@@ -78,6 +78,7 @@
     AD users or groups (DOMAIN\name) to make dashboard-editor Admins, for example
     -EditorAdmins "CONTOSO\peter","CONTOSO\BI Admins". Only applied while appsettings.json
     has no Admins yet; after that, manage roles in the editor's Security page.
+    Default with -EnableEditor: the account running this installer becomes the first Admin.
 
 .PARAMETER WindowsAuth
     Require Windows sign-in (any domain user). Turns off anonymous access.
@@ -389,6 +390,12 @@ foreach ($cfg in @("appsettings.json", "appsettings.Production.json")) {
 }
 if ($isUpdate -and -not $OverwriteConfig) { Write-Ok "Kept the existing appsettings.json" }
 
+$defaultAdmin = $false
+if ($EnableEditor -and $EditorAdmins.Count -eq 0) {
+    # Default: whoever runs the installer becomes the first editor Admin.
+    $EditorAdmins = @([Security.Principal.WindowsIdentity]::GetCurrent().Name)
+    $defaultAdmin = $true
+}
 if ($EditorAdmins.Count -gt 0) {
     if (-not $EnableEditor) { $EnableEditor = [switch]$true }
     $settingsFile = Join-Path $InstallPath "appsettings.json"
@@ -410,7 +417,12 @@ if ($EditorAdmins.Count -gt 0) {
     }
     if ($changed) {
         [IO.File]::WriteAllText($settingsFile, $text, (New-Object Text.UTF8Encoding $false))
-        Write-Ok ("Dashboard editor Admins: " + ($EditorAdmins -join ", "))
+        Write-Ok ("Dashboard editor Admins: " + ($EditorAdmins -join ", ") + $(if ($defaultAdmin) { " (you, as the installer)" } else { "" }))
+        if ($defaultAdmin -and $EditorAdmins[0] -like "$env:COMPUTERNAME\*") {
+            Write-Warn2 "That's a local account on this server. If you browse the dashboards with your domain account, re-run with -EditorAdmins ""DOMAIN\you"" or add it in the editor's Security page."
+        }
+    } elseif ($defaultAdmin) {
+        # Admins already set on an earlier install: nothing to say.
     } else {
         Write-Ok "Editor Admins already set in appsettings.json; -EditorAdmins ignored (use the editor's Security page)"
     }

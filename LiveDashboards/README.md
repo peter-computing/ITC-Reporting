@@ -302,7 +302,7 @@ Set in `LiveDashboards:Security:Roles`, or from the editor's **Security** page. 
 }
 ```
 
-**First-time setup:** run the installer with `-EditorAdmins "DOMAIN\you"`, or put your account in the `Admin` list above. Alternatively, while the Admin list is empty, anyone opening the editor **on the IIS server itself** is treated as an admin and can use **Security**. From then on that exception no longer applies.
+**First-time setup:** `Install-IIS.ps1 -EnableEditor` makes the account running it the first Admin (or name others with `-EditorAdmins "DOMAIN\you"`). You can also put accounts in the `Admin` list above. Alternatively, while the Admin list is empty, anyone opening the editor **on the IIS server itself** is treated as an admin and can use **Security**. From then on that exception no longer applies.
 
 ### How changes are saved
 

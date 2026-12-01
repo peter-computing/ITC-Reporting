@@ -105,14 +105,13 @@ This:
 
 It is remembered: later updates keep the editor on without the switch.
 
-Then set the first admin, using either option:
+**You become the first admin automatically:** the Windows account that runs the installer is added to the **Admin** role (only while no admin is set yet). To use a different account or group instead, for example if you run the installer under a local or separate admin account, name them:
 
-- **From the installer** (easiest; works without browsing on the server):
-  ```powershell
-  .\Install-IIS.ps1 -Name DwDashboard -EnableEditor -EditorAdmins "CONTOSO\peter","CONTOSO\BI Admins"
-  ```
-  This is applied only while no admin is set yet. It also adds the `Security` section to an older `appsettings.json` that doesn't have one.
-- **On the IIS server**, open `http://localhost/<app>/editor.html` (or the server's own name) and use **Security**. Until an admin is set, only requests from the server itself get admin rights.
+```powershell
+.\Install-IIS.ps1 -Name DwDashboard -EnableEditor -EditorAdmins "CONTOSO\peter","CONTOSO\BI Admins"
+```
+
+Older `appsettings.json` files without a `Security` section get one added; the rest of the file is left as it is.
 
 Afterwards, add your power users to **Editor** from the editor's **Security** page.
 
