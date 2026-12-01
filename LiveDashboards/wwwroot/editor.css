@@ -122,3 +122,40 @@
 .admin-only[hidden] { display: none !important; }
 
 .ed-status.warn { color: var(--warning, #b07800); }
+
+/* AD search picker (Security page) */
+.ed-picker { position: relative; }
+.ed-results { position: absolute; z-index: 20; left: 0; right: 0; top: calc(100% + 4px); margin: 0; padding: 4px; list-style: none;
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.18);
+  max-height: 300px; overflow: auto; }
+.ed-results li { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; background: none; }
+.ed-results li.ed-hint { cursor: default; font-size: 12px; }
+.ed-results li[aria-selected="true"], .ed-results li[data-account]:hover { background: var(--selected); }
+.ed-results .who { display: flex; flex-direction: column; min-width: 0; }
+.ed-results .who b { font-weight: 600; font-size: 13px; }
+.ed-results .who small { color: var(--text-muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ed-results .kind { flex: none; font-size: 10px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; padding: 2px 6px; border-radius: 4px;
+  background: var(--surface-0); color: var(--text-muted); border: 1px solid var(--border); }
+
+.ed-add-dialog { width: min(560px, 94vw); }
+.ed-add-dialog form { display: flex; flex-direction: column; gap: 10px; }
+.ed-add-dialog h2 { margin: 0 0 4px; font-size: 16px; }
+.ed-add-dialog .ed-results { position: static; box-shadow: none; height: 240px; max-height: none; }
+.ed-picked { font-size: 13px; color: var(--text-secondary, inherit); }
+.ed-picked small { color: var(--text-muted); }
+.ed-radios { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.ed-radios legend { font-size: 12px; font-weight: 600; padding: 0 4px; }
+.ed-radios label { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
+.ed-radios label span { display: flex; flex-direction: column; }
+.ed-radios small { color: var(--text-muted); font-size: 11px; }
+.ed-count { font-size: 11px; font-weight: 600; color: var(--text-muted); background: var(--surface-0); border-radius: 10px; padding: 1px 7px; margin-left: 4px; }
+
+.ed-members { margin-top: 8px; }
+.ed-members td { vertical-align: middle; }
+.ed-members small { color: var(--text-muted); }
+.ed-legend { margin-top: 10px; font-size: 13px; }
+.ed-legend summary { cursor: pointer; color: var(--text-muted); }
+.ed-legend dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 8px 0 0; }
+.ed-legend dt { font-weight: 600; }
+.ed-legend dd { margin: 0; color: var(--text-muted); }
+.ed-add-dialog input[type="search"] { width: 100%; box-sizing: border-box; }

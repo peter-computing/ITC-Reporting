@@ -37,9 +37,9 @@
   let E = null;                       // the tab being edited: { originalId, isNew, d, initial, draft, columns, sample, status }
 
   // ---------------------------------------------------------------- api
-  async function api(method, url, body) {
+  async function api(method, url, body, timeoutMs = 60000) {
     const res = await fetch(url, {
-      method, cache: "no-store",
+      method, cache: "no-store", signal: AbortSignal.timeout(timeoutMs),
       headers: body ? { "Content-Type": "application/json" } : {},
       body: body ? JSON.stringify(body) : undefined,
     });
@@ -835,56 +835,176 @@
     editor: ["Editor", "Business power users: change how tabs look (columns, labels, formats, totals, tiles, statuses, order). Changes wait for an admin to publish."],
     admin: ["Admin", "DB admins and analysts: data sources, SQL queries, row limits, new and deleted tabs, publishing, connections and these roles."],
   };
-  function drawSecurity() {
+  function drawSecurity(status) {
     $("main").innerHTML = `${R.signInAvailable ? "" : `<div class="card ed-banner bad">IIS Windows Authentication is off, so nobody can sign in and these roles can't take effect. Re-run Install-IIS.ps1 with -EnableEditor.</div>`}
       <section class="card ed-sec">
-        <div class="ed-sec-head"><h2>Security roles</h2><span class="ed-lock">You are ${esc(R.me)}</span></div>
-        <p class="ed-hint">Add AD users or groups as DOMAIN\\name. Use * for any signed-in user. Admins can do everything Editors can, and Editors everything Viewers can.</p>
-        <div class="ed-roles">${Object.entries(ROLE_INFO).map(([k, [title, help]]) => `
-          <div class="card ed-sec ed-role" data-role="${k}">
-            <h2>${title}</h2><p class="ed-hint">${help}</p>
-            <ul>${R.edit[k].map((m, i) => `<li><span>${esc(m)}</span><button type="button" class="icon-btn danger" data-sec="remove" data-i="${i}" aria-label="Remove ${esc(m)}">×</button></li>`).join("") || `<li class="ed-hint">${k === "viewer" ? "Anyone can view" : "Nobody yet"}</li>`}</ul>
-            <div class="ed-row"><input type="text" data-sec-input placeholder="CONTOSO\\BI Team" style="flex:1"><button type="button" class="tool-btn small" data-sec="add">Add</button></div>
-            <div class="resolve ed-status" data-sec-result></div>
-          </div>`).join("")}</div>
-        <div class="ed-row" style="margin-top:12px"><span class="ed-status" id="secStatus"></span><span style="flex:1"></span>
-          <button type="button" class="tool-btn primary" data-sec="save">Save roles</button></div>
-      </section>`;
+        <div class="ed-sec-head"><h2>Security roles</h2>
+          <button type="button" class="tool-btn primary" data-sec="open">+ Add people or groups</button></div>
+        <p class="ed-hint">You are ${esc(R.me)}. Admins can do everything Editors can, and Editors everything Viewers can. Changes save as soon as you add or remove someone.</p>
+        <div class="ed-status" id="secStatus"></div>
+        <table class="ed-table ed-members">
+          <thead><tr><th>User or group</th><th>Role</th><th aria-label="Remove"></th></tr></thead>
+          <tbody>${members().map(m => `<tr data-member="${esc(m.account)}">
+              <td><b>${esc(m.account === "*" ? "Any signed-in user" : m.account)}</b>${m.account === "*" ? " <small>(*)</small>" : ""}</td>
+              <td><select data-sec-role aria-label="Role for ${esc(m.account)}">${["viewer", "editor", "admin"].map(k => opt(k, ROLE_INFO[k][0], k === m.role)).join("")}</select></td>
+              <td style="text-align:right"><button type="button" class="icon-btn danger" data-sec="remove" aria-label="Remove ${esc(m.account)}">×</button></td></tr>`).join("")
+            || `<tr><td colspan="3" class="ed-hint">Nobody has been added yet.</td></tr>`}</tbody>
+        </table>
+        ${R.edit.viewer.length ? "" : `<p class="ed-hint">No Viewers are listed, so anyone who can reach the site can view the dashboards without signing in. Add a Viewer (a person, group, or * for any signed-in user) to require sign-in.</p>`}
+        <details class="ed-legend"><summary>What each role can do</summary>
+          <dl>${Object.values(ROLE_INFO).map(([t, h]) => `<dt>${t}</dt><dd>${esc(h)}</dd>`).join("")}</dl></details>
+      </section>
+      <dialog id="secDialog" class="ed-dialog ed-add-dialog" aria-labelledby="secDlgTitle">
+        <form method="dialog" id="secForm">
+          <h2 id="secDlgTitle">Add people or groups</h2>
+          <label class="ed-field">Search Active Directory
+            <input type="search" id="secSearch" autocomplete="off" placeholder="Name, account or e-mail (or DOMAIN\\name)"></label>
+          <ul class="ed-results" id="secResults" role="listbox" aria-label="Search results"><li class="ed-hint">Type at least 2 characters.</li></ul>
+          <div class="ed-picked" id="secPicked">Nothing selected</div>
+          <fieldset class="ed-radios"><legend>Role</legend>
+            ${Object.entries(ROLE_INFO).map(([k, [title, help]]) => `<label><input type="radio" name="secRole" value="${k}"${k === "editor" ? " checked" : ""}>
+              <span><b>${title}</b><small>${esc(help)}</small></span></label>`).join("")}
+          </fieldset>
+          <div class="ed-status" id="secDlgStatus"></div>
+          <div class="ed-row" style="justify-content:flex-end">
+            <button type="button" class="tool-btn" data-sec="cancel">Cancel</button>
+            <button type="button" class="tool-btn primary" data-sec="add" id="secAdd" disabled>Add</button>
+          </div>
+        </form>
+      </dialog>`;
+    if (status) setSecStatus(...status);
   }
-  main.addEventListener("click", async e => {
-    const b = e.target.closest("button[data-sec]");
-    if (!b || !R) return;
-    const box = b.closest("[data-role]"), role = box?.dataset.role;
-    if (b.dataset.sec === "remove") { R.edit[role].splice(+b.dataset.i, 1); return drawSecurity(); }
-    if (b.dataset.sec === "add") {
-      const input = box.querySelector("[data-sec-input]"), name = input.value.trim();
-      if (!name) return;
-      const out = box.querySelector("[data-sec-result]");
-      // The name check is advisory: the web server may not be able to look names up in AD
-      // (for example under ApplicationPoolIdentity or off-domain), so add the name either way.
-      let r = null;
-      try { r = await api("POST", "api/admin/resolve", { name }); } catch { /* lookup unavailable */ }
-      if (!R.edit[role].some(m => m.toLowerCase() === name.toLowerCase())) R.edit[role].push(name);
-      drawSecurity();
-      const res2 = document.querySelector(`[data-role="${role}"] [data-sec-result]`);
-      if (r?.ok) { res2.textContent = `✓ ${name}: ${r.display}. Press Save roles to apply.`; res2.className = "resolve ed-status good"; }
-      else {
-        res2.textContent = `Added ${name}, but the server couldn't confirm it in Active Directory${r?.display ? ` (${r.display})` : ""}. Check it's DOMAIN\\name, then press Save roles.`;
-        res2.className = "resolve ed-status warn";
-      }
-      return;
+  const RANK = { viewer: 1, editor: 2, admin: 3 };
+  // One row per user/group, with their highest role (a name listed in several roles counts as the highest).
+  function members() {
+    const map = new Map();
+    for (const k of ["viewer", "editor", "admin"]) for (const m of R.edit[k]) {
+      const key = m.toLowerCase(), cur = map.get(key);
+      if (!cur || RANK[k] > RANK[cur.role]) map.set(key, { account: cur?.account ?? m, role: k });
     }
-    if (b.dataset.sec === "save") {
-      const st = $("secStatus");
-      try {
-        await api("POST", "api/admin/security", { version: R.version, roles: R.edit });
-        await reload(); toast("Roles saved. They apply within a few seconds.", true); renderSecurity();
-      } catch (err) { st.textContent = err.message; st.className = "ed-status bad"; }
+    return [...map.values()].sort((a, b) => RANK[b.role] - RANK[a.role] || a.account.localeCompare(b.account));
+  }
+  function setRole(account, role) {   // role null = remove
+    for (const k of ["viewer", "editor", "admin"]) R.edit[k] = R.edit[k].filter(m => m.toLowerCase() !== account.toLowerCase());
+    if (role) R.edit[role].push(account);
+  }
+  main.addEventListener("change", e => {
+    const sel = e.target.closest?.("select[data-sec-role]");
+    if (!sel) return;
+    const account = sel.closest("tr").dataset.member;
+    setRole(account, sel.value);
+    saveRoles(`${account} is now ${ROLE_INFO[sel.value][0]}.`);
+  });
+  function setSecStatus(text, kind) { const el = $("secStatus"); if (el) { el.textContent = text; el.className = `ed-status ${kind}`; } }
+
+  // Adding or removing a member saves straight away.
+  async function saveRoles(message) {
+    try {
+      const res = await api("POST", "api/admin/security", { version: R.version, roles: R.edit });
+      R.version = S.version = res.version;
+      R.roles = { viewer: [...R.edit.viewer], editor: [...R.edit.editor], admin: [...R.edit.admin] };
+      drawSecurity([`${message} Saved; applies within a few seconds.`, "good"]);
+      return true;
+    } catch (err) {
+      R.edit = { viewer: [...R.roles.viewer], editor: [...R.roles.editor], admin: [...R.roles.admin] };   // undo
+      const msg = `Not saved: ${err.status === 409 ? "someone else changed the settings; reload the page and try again." : err.message}`;
+      drawSecurity([msg, "bad"]);
+      return msg;
+    }
+  }
+
+  // ---- Add dialog: AD search + role radio buttons
+  let picked = null, searchTimer = null, searchSeq = 0;
+  function setPicked(p) {
+    picked = p;
+    $("secPicked").innerHTML = p ? `Selected: <b>${esc(p.name)}</b> <small>${esc(p.account)}</small>` : "Nothing selected";
+    $("secAdd").disabled = !p;
+    document.querySelectorAll("#secResults li[data-account]").forEach(li => li.setAttribute("aria-selected", String(!!p && li.dataset.account === p.account)));
+  }
+  function typedOption(q) {
+    // Offer what was typed as-is when it looks like DOMAIN\name or "*".
+    return q === "*" || /^[^\\\s][^\\]*\\[^\\]+$/.test(q) ? `<li role="option" data-account="${esc(q)}" data-name="${esc(q === "*" ? "Any signed-in user" : q)}" data-typed="1">
+      <span class="kind">Typed</span><span class="who"><b>Use “${esc(q)}” as typed</b><small>${q === "*" ? "Anyone who signs in" : "Exact account or group name"}</small></span></li>` : "";
+  }
+  async function runSearch(q) {
+    const list = $("secResults"), seq = ++searchSeq;
+    const typed = typedOption(q);
+    if (q.length < 2 || q === "*") { list.innerHTML = typed || `<li class="ed-hint">Type at least 2 characters.</li>`; return; }
+    list.innerHTML = typed + `<li class="ed-hint">Searching…</li>`;
+    let r;
+    try { r = await api("GET", `api/admin/directory?q=${encodeURIComponent(q)}`, null, 12000); }
+    catch (err) { r = { available: false, results: [], message: err.message }; }
+    if (seq !== searchSeq || !$("secResults")) return;
+    const rows = (r.results || []).map(x => `<li role="option" data-account="${esc(x.account)}" data-name="${esc(x.name)}">
+        <span class="kind ${x.kind === "Group" ? "group" : "user"}">${x.kind === "Group" ? "Group" : "User"}</span>
+        <span class="who"><b>${esc(x.name)}</b><small>${esc(x.account)}${x.detail ? ` · ${esc(x.detail)}` : ""}</small></span></li>`).join("");
+    const note = !r.available ? `<li class="ed-hint">${esc(r.message || "Directory search isn't available.")} Type DOMAIN\\name instead.</li>`
+      : !rows ? `<li class="ed-hint">No people or groups match “${esc(q)}”.</li>` : "";
+    list.innerHTML = typed + rows + note;
+    if (picked) setPicked(picked);
+  }
+
+  main.addEventListener("input", e => {
+    if (e.target.id !== "secSearch") return;
+    clearTimeout(searchTimer);
+    const q = e.target.value.trim();
+    searchTimer = setTimeout(() => runSearch(q), 300);
+  });
+  main.addEventListener("click", e => {
+    const li = e.target.closest?.("#secResults li[data-account]");
+    if (li) setPicked({ account: li.dataset.account, name: li.dataset.name });
+  });
+  main.addEventListener("dblclick", e => {
+    const li = e.target.closest?.("#secResults li[data-account]");
+    if (li) { setPicked({ account: li.dataset.account, name: li.dataset.name }); $("secAdd").click(); }
+  });
+  main.addEventListener("keydown", e => {
+    if (e.target.id !== "secSearch") return;
+    const items = [...document.querySelectorAll("#secResults li[data-account]")];
+    const cur = items.findIndex(li => li.getAttribute("aria-selected") === "true");
+    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && items.length) {
+      e.preventDefault();
+      const next = items[(cur + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length];
+      setPicked({ account: next.dataset.account, name: next.dataset.name }); next.scrollIntoView({ block: "nearest" });
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (picked) $("secAdd").click();
+      else if (items.length === 1) { setPicked({ account: items[0].dataset.account, name: items[0].dataset.name }); }
     }
   });
 
-  main.addEventListener("keydown", e => {
-    if (e.key === "Enter" && e.target.matches("[data-sec-input]")) { e.preventDefault(); e.target.closest("[data-role]").querySelector('[data-sec="add"]').click(); }
+  main.addEventListener("click", async e => {
+    const b = e.target.closest("button[data-sec]");
+    if (!b || !R || b.disabled) return;
+    const sec = b.dataset.sec;
+    if (sec === "open") {
+      picked = null; setPicked(null);
+      $("secSearch").value = ""; $("secResults").innerHTML = `<li class="ed-hint">Type at least 2 characters.</li>`; $("secDlgStatus").textContent = "";
+      $("secDialog").showModal(); $("secSearch").focus();
+      return;
+    }
+    if (sec === "cancel") return $("secDialog").close();
+    if (sec === "remove") {
+      const account = b.closest("tr").dataset.member;
+      setRole(account, null);
+      return saveRoles(`Removed ${account}.`);
+    }
+    if (sec === "add") {
+      if (!picked) return;
+      const role = document.querySelector('#secForm input[name="secRole"]:checked').value;
+      const st = $("secDlgStatus");
+      const existing = members().find(m => m.account.toLowerCase() === picked.account.toLowerCase());
+      if (existing?.role === role) { st.textContent = `${picked.account} is already ${ROLE_INFO[role][0]}.`; st.className = "ed-status warn"; return; }
+      b.disabled = true; b.textContent = "Adding…";
+      const who = picked;
+      setRole(existing?.account ?? who.account, role);       // adding someone who's already listed changes their role
+      const ok = await saveRoles(`Added ${who.name === who.account ? who.account : `${who.name} (${who.account})`} to ${ROLE_INFO[role][0]}.`);
+      if (ok !== true) {
+        // Keep the dialog open so the choice isn't lost.
+        $("secDialog").showModal(); $("secSearch").value = who.account; setPicked(who);
+        $("secDlgStatus").textContent = ok; $("secDlgStatus").className = "ed-status bad";
+      }
+    }
   });
 
   addEventListener("beforeunload", e => { if (E && JSON.stringify(E.d) !== E.initial) { e.preventDefault(); e.returnValue = ""; } });

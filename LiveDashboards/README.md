@@ -284,7 +284,7 @@ Each tab chooses which columns to aggregate and how, in two places:
 
 ### Roles
 
-Set in `LiveDashboards:Security:Roles`, or from the editor's **Security** page. Members are AD users or groups (`DOMAIN\name`). `*` means any signed-in user. Each role includes the ones below it.
+Set in `LiveDashboards:Security:Roles`, or from the editor's **Security** page: a grid of users and groups with their role, an **Add people or groups** button that searches Active Directory (by name, account or e-mail), and a role picker. Changes there save immediately. Members are AD users or groups (`DOMAIN\name`). `*` means any signed-in user. Each role includes the ones below it.
 
 | Role | Who | Can |
 |---|---|---|

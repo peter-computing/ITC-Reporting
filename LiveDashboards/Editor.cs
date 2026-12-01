@@ -610,15 +610,43 @@ public static class EditorApi
             return Results.Ok(new { Version = version });
         }));
 
-        admin.MapPost("/resolve", (ResolveRequest req) =>
+        // Search Active Directory for users and groups (Security page picker).
+        admin.MapGet("/directory", async (string? q, ILogger<ConfigStore> log) =>
+        {
+            q = (q ?? "").Trim();
+            if (q.Length < 2) return Results.Ok(new { Available = true, Results = Array.Empty<object>() });
+            if (!OperatingSystem.IsWindows()) return Results.Ok(new { Available = false, Results = Array.Empty<object>(), Message = "Directory search only works on Windows." });
+            try
+            {
+                var found = await Task.Run(() => DirectorySearch.Find(q, 25)).WaitAsync(TimeSpan.FromSeconds(8));
+                return Results.Ok(new { Available = true, Results = found });
+            }
+            catch (TimeoutException)
+            {
+                return Results.Ok(new { Available = false, Results = Array.Empty<object>(), Message = "Active Directory didn't answer in time." });
+            }
+            catch (Exception ex)
+            {
+                log.LogWarning(ex, "Directory search failed for {Query}", q);
+                return Results.Ok(new { Available = false, Results = Array.Empty<object>(), Message = "Active Directory can't be searched from this server (is it joined to the domain?)." });
+            }
+        });
+
+        admin.MapPost("/resolve", async (ResolveRequest req) =>
         {
             var name = req.Name?.Trim() ?? "";
-            if (name == "*") return Results.Ok(new { Ok = true, Display = "Any signed-in user" });
+            if (name == "*") return Results.Ok(new { Ok = (bool?)true, Display = "Any signed-in user" });
             if (!OperatingSystem.IsWindows()) return Results.Ok(new { Ok = (bool?)null, Display = "Can't check names on this server" });
             try
             {
-                var sid = (SecurityIdentifier)new NTAccount(name).Translate(typeof(SecurityIdentifier));
+                // AD lookups can hang when a domain controller can't be reached: give up after 5 s.
+                var sid = await Task.Run(() => (SecurityIdentifier)new NTAccount(name).Translate(typeof(SecurityIdentifier)))
+                                    .WaitAsync(TimeSpan.FromSeconds(5));
                 return Results.Ok(new { Ok = (bool?)true, Display = $"Found ({sid.Value})" });
+            }
+            catch (TimeoutException)
+            {
+                return Results.Ok(new { Ok = (bool?)null, Display = "Active Directory didn't answer in time" });
             }
             catch (Exception ex) when (ex is IdentityNotMappedException or SystemException)
             {
@@ -789,5 +817,59 @@ public static class EditorApi
         if (t.Contains("(max)") || t is "text" or "ntext" || (len.Success && int.Parse(len.Groups[1].Value) > 255)) return "multiline";
         if (n.Contains("status")) return "status";
         return "text";
+    }
+}
+
+
+/// <summary>Active Directory lookup for the Security page: users and groups matching a name.</summary>
+[System.Runtime.Versioning.SupportedOSPlatform("windows")]
+internal static class DirectorySearch
+{
+    public sealed record Entry(string Account, string Name, string Kind, string? Detail);
+
+    public static List<Entry> Find(string text, int max)
+    {
+        var t = text.Contains('\\') ? text[(text.LastIndexOf('\\') + 1)..] : text;     // "CONTOSO\\pet" -> "pet"
+        var q = Escape(t.Trim());
+        // ANR ("ambiguous name resolution") matches display name, first/last name, account name and e-mail.
+        var filter = $"(&(|(&(objectCategory=person)(objectClass=user))(objectCategory=group))(|(anr={q})(sAMAccountName={q}*)))";
+        using var root = new System.DirectoryServices.DirectoryEntry();          // the server's own domain
+        using var searcher = new System.DirectoryServices.DirectorySearcher(root, filter,
+            ["objectSid", "sAMAccountName", "displayName", "objectClass", "department", "title", "mail", "description", "userAccountControl"])
+        {
+            SizeLimit = max,
+            ClientTimeout = TimeSpan.FromSeconds(6),
+            ServerTimeLimit = TimeSpan.FromSeconds(5),
+        };
+        var list = new List<Entry>();
+        using var results = searcher.FindAll();
+        foreach (System.DirectoryServices.SearchResult r in results)
+        {
+            string? Prop(string n) => r.Properties[n] is { Count: > 0 } v ? v[0]?.ToString() : null;
+            var classes = r.Properties["objectClass"].Cast<object>().Select(o => o.ToString()).ToList();
+            var isGroup = classes.Contains("group", StringComparer.OrdinalIgnoreCase);
+            if (!isGroup && int.TryParse(Prop("userAccountControl"), out var uac) && (uac & 2) != 0) continue;   // disabled account
+            var sam = Prop("sAMAccountName") ?? "";
+            string account;
+            try
+            {
+                var sidBytes = (byte[])r.Properties["objectSid"][0]!;
+                account = new SecurityIdentifier(sidBytes, 0).Translate(typeof(NTAccount)).Value;   // DOMAIN\name
+            }
+            catch { account = sam; }
+            var detail = isGroup ? Prop("description")
+                : string.Join(" · ", new[] { Prop("title"), Prop("department"), Prop("mail") }.Where(x => !string.IsNullOrWhiteSpace(x)));
+            list.Add(new Entry(account, Prop("displayName") ?? sam, isGroup ? "Group" : "User", string.IsNullOrWhiteSpace(detail) ? null : detail));
+        }
+        return list.OrderBy(e => e.Kind == "Group" ? 1 : 0).ThenBy(e => e.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    // RFC 4515 escaping for LDAP filter values.
+    private static string Escape(string s)
+    {
+        var sb = new StringBuilder();
+        foreach (var c in s)
+            sb.Append(c switch { '\\' => "\\5c", '*' => "\\2a", '(' => "\\28", ')' => "\\29", '\0' => "\\00", _ => c.ToString() });
+        return sb.ToString();
     }
 }
