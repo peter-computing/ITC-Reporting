@@ -120,3 +120,5 @@
 .ed-dialog-head { display: flex; justify-content: space-between; align-items: center; }
 .ed-dialog pre { max-height: 60vh; overflow: auto; background: var(--surface-0); border: 1px solid var(--border); border-radius: 6px; padding: 10px; font-size: 12px; }
 .admin-only[hidden] { display: none !important; }
+
+.ed-status.warn { color: var(--warning, #b07800); }

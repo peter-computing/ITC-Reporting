@@ -860,14 +860,18 @@
       const input = box.querySelector("[data-sec-input]"), name = input.value.trim();
       if (!name) return;
       const out = box.querySelector("[data-sec-result]");
-      try {
-        const r = await api("POST", "api/admin/resolve", { name });
-        if (r.ok === false) { out.textContent = `✗ ${name}: ${r.display}. Check the spelling (DOMAIN\\name).`; out.className = "resolve ed-status bad"; return; }
-        if (!R.edit[role].some(m => m.toLowerCase() === name.toLowerCase())) R.edit[role].push(name);
-        drawSecurity();
-        const res2 = document.querySelector(`[data-role="${role}"] [data-sec-result]`);
-        res2.textContent = `✓ ${name}: ${r.display}`; res2.className = "resolve ed-status good";
-      } catch (err) { out.textContent = err.message; out.className = "resolve ed-status bad"; }
+      // The name check is advisory: the web server may not be able to look names up in AD
+      // (for example under ApplicationPoolIdentity or off-domain), so add the name either way.
+      let r = null;
+      try { r = await api("POST", "api/admin/resolve", { name }); } catch { /* lookup unavailable */ }
+      if (!R.edit[role].some(m => m.toLowerCase() === name.toLowerCase())) R.edit[role].push(name);
+      drawSecurity();
+      const res2 = document.querySelector(`[data-role="${role}"] [data-sec-result]`);
+      if (r?.ok) { res2.textContent = `✓ ${name}: ${r.display}. Press Save roles to apply.`; res2.className = "resolve ed-status good"; }
+      else {
+        res2.textContent = `Added ${name}, but the server couldn't confirm it in Active Directory${r?.display ? ` (${r.display})` : ""}. Check it's DOMAIN\\name, then press Save roles.`;
+        res2.className = "resolve ed-status warn";
+      }
       return;
     }
     if (b.dataset.sec === "save") {
@@ -877,6 +881,10 @@
         await reload(); toast("Roles saved. They apply within a few seconds.", true); renderSecurity();
       } catch (err) { st.textContent = err.message; st.className = "ed-status bad"; }
     }
+  });
+
+  main.addEventListener("keydown", e => {
+    if (e.key === "Enter" && e.target.matches("[data-sec-input]")) { e.preventDefault(); e.target.closest("[data-role]").querySelector('[data-sec="add"]').click(); }
   });
 
   addEventListener("beforeunload", e => { if (E && JSON.stringify(E.d) !== E.initial) { e.preventDefault(); e.returnValue = ""; } });
