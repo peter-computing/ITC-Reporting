@@ -166,8 +166,39 @@
   .sidebar { display: flex; flex-direction: column; min-height: 0; }
 
   /* tabs (vertical) */
-  .tabs { display: flex; flex-direction: column; gap: 2px; padding: 8px; overflow-y: auto; flex: 1; min-height: 0; }
-  .tabs .tabs-label { color: var(--text-muted); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; padding: 6px 10px 8px; }
+  .tabs { display: flex; flex-direction: column; gap: 2px; padding: 0 8px 8px; overflow-y: auto; flex: 1; min-height: 0; }
+  .sidebar-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 10px 8px 6px 18px; }
+  .tabs-label { color: var(--text-muted); font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; }
+  .sb-toggle {
+    flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 6px; cursor: pointer;
+    border: 0; background: transparent; color: var(--text-secondary);
+  }
+  .sb-toggle:hover { background: var(--hover); color: var(--text-primary); }
+  .sb-toggle:focus-visible { outline: 2px solid var(--selected-edge); outline-offset: -2px; }
+  .sb-toggle svg { width: 16px; height: 16px; transition: transform .2s ease; }
+
+  /* compact title badge on every tab */
+  .tab-short {
+    flex: none; position: relative; min-width: 30px; height: 26px; padding: 0 5px; border-radius: 6px;
+    display: inline-grid; place-items: center; font-size: 11px; font-weight: 700; letter-spacing: .02em;
+    background: var(--track); color: var(--text-secondary);
+  }
+  .tabs button[aria-selected="true"] .tab-short { background: var(--selected-edge); color: #fff; }
+  .tab-full { min-width: 0; }
+
+  /* collapsed: a slim rail of badges; full titles stay available to screen readers and as tooltips */
+  .body.sb-collapsed { grid-template-columns: 64px minmax(0, 1fr); }
+  .body.sb-collapsed .sidebar-head { justify-content: center; padding: 10px 0 6px; }
+  .body.sb-collapsed .tabs-label { display: none; }
+  .body.sb-collapsed .sb-toggle svg { transform: rotate(180deg); }
+  .body.sb-collapsed .tabs { padding: 0 6px 8px; align-items: stretch; }
+  .body.sb-collapsed .tabs button { justify-content: center; padding: 6px 0; }
+  .body.sb-collapsed .tabs button[aria-selected="true"]::before { top: 9px; bottom: 9px; }
+  .body.sb-collapsed .tab-full { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .body.sb-collapsed .tab-dot { position: absolute; top: 3px; right: 9px; margin: 0; box-shadow: 0 0 0 2px var(--surface-1); }
+  .body.sb-collapsed .rotate { grid-template-columns: auto; justify-items: center; padding: 10px 6px; }
+  .body.sb-collapsed .rot-label, .body.sb-collapsed .rot-sub { display: none; }
+  .body.sb-collapsed .rot-btn { grid-row: auto; }
   .tabs button {
     position: relative; width: 100%; background: none; border: 0; border-radius: 6px;
     padding: 9px 10px 9px 13px; font: inherit; font-weight: 600; color: var(--text-secondary); cursor: pointer;
@@ -203,8 +234,11 @@
     .tabs { flex: 1; }
     .rotate { border-top: 0; border-left: 1px solid var(--border); padding: 6px 10px; grid-template-columns: auto; }
     .rotate .rot-label, .rotate .rot-sub, .rotate .rot-bar { display: none; }
+    .sidebar-head { display: none; }                                  /* no collapsing on narrow screens */
+    .body.sb-collapsed { grid-template-columns: minmax(0, 1fr); }
+    .body.sb-collapsed .tab-full { position: static; width: auto; height: auto; clip: auto; }
+    .body.sb-collapsed .tabs button { padding: 6px 10px; }
     .tabs { flex-direction: row; overflow-x: auto; padding: 4px; }
-    .tabs .tabs-label { display: none; }
     .tabs button { width: auto; white-space: nowrap; }
     .tabs button[aria-selected="true"]::before { left: 8px; right: 8px; top: auto; bottom: 0; width: auto; height: 3px; border-radius: 3px 3px 0 0; }
   }
@@ -232,6 +266,12 @@
 
   <div class="body">
   <aside class="card sidebar" id="sidebar">
+    <div class="sidebar-head">
+      <span class="tabs-label" aria-hidden="true">Dashboards</span>
+      <button type="button" class="sb-toggle" id="sidebarToggle" aria-expanded="true" aria-controls="tabs" aria-label="Collapse sidebar" title="Collapse sidebar">
+        <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M10 3.5 5.5 8l4.5 4.5"/></svg>
+      </button>
+    </div>
     <nav class="tabs" id="tabs" role="tablist" aria-label="Dashboards" aria-orientation="vertical"></nav>
     <div class="rotate" id="rotate" data-state="off" hidden>
       <button type="button" class="rot-btn" id="rotToggle" aria-pressed="true" aria-label="Pause auto-rotate" title="Pause auto-rotate">

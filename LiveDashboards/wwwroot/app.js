@@ -143,6 +143,7 @@
       const t = tabs.get(d.id);
       const t2 = t || newTab(d.id, d.title);
       t2.title = d.title;
+      t2.shortTitle = d.shortTitle || null;
       t2.rotationSeconds = d.rotationSeconds || null;
       t2.includeInRotation = d.includeInRotation !== false;
       if (!t) tabs.set(d.id, t2);
@@ -153,11 +154,21 @@
     renderTabs();
   }
 
+  // Compact title for a tab's badge: its ShortTitle, else the initials of its title
+  // ("Jobs Status Inquiry" -> "JSI"), else the first letters of a one-word title.
+  function shortTitleOf(t) {
+    if (t.shortTitle) return String(t.shortTitle).trim().slice(0, 4);
+    const words = String(t.title || t.id).split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    if (words.length > 1) return words.slice(0, 4).map(w => w[0]).join("").toUpperCase();
+    return (words[0] || "?").slice(0, 3).replace(/^./, c => c.toUpperCase());
+  }
+
   function renderTabs() {
-    $("tabs").innerHTML = `<div class="tabs-label" aria-hidden="true">Dashboards</div>` + [...tabs.values()].map(t => `
+    $("tabs").innerHTML = [...tabs.values()].map(t => `
       <button role="tab" id="tab-${esc(t.id)}" data-id="${esc(t.id)}" aria-controls="panel"
-              aria-selected="${t === T}" tabindex="${t === T ? 0 : -1}">
-        ${esc(t.title || t.id)}${t.dirty && t !== T ? `<span class="tab-dot" title="Updated since you last viewed it"></span><span class="sr-only"> (updated)</span>` : ""}
+              aria-selected="${t === T}" tabindex="${t === T ? 0 : -1}" title="${esc(t.title || t.id)}">
+        <span class="tab-short" aria-hidden="true">${esc(shortTitleOf(t))}</span>
+        <span class="tab-full">${esc(t.title || t.id)}</span>${t.dirty && t !== T ? `<span class="tab-dot" title="Updated since you last viewed it"></span><span class="sr-only"> (updated)</span>` : ""}
       </button>`).join("");
     $("sidebar").hidden = tabs.size < 2;
     rotation.render();
@@ -528,6 +539,25 @@
   }
 
   // ---------------------------------------------------------------- interactions
+  // ---------------------------------------------------------------- collapsible sidebar
+  // Collapsed, the sidebar becomes a slim rail of compact titles; the choice is
+  // remembered in this browser.
+  const SIDEBAR_KEY = "liveDashboards.sidebarCollapsed";
+  function setSidebarCollapsed(collapsed) {
+    document.querySelector(".body").classList.toggle("sb-collapsed", collapsed);
+    const btn = $("sidebarToggle"), label = collapsed ? "Expand sidebar" : "Collapse sidebar";
+    btn.setAttribute("aria-expanded", String(!collapsed));
+    btn.setAttribute("aria-label", label); btn.title = label;
+    try { localStorage.setItem(SIDEBAR_KEY, String(collapsed)); } catch { /* storage unavailable */ }
+  }
+  let sidebarCollapsed = false;
+  try { sidebarCollapsed = localStorage.getItem(SIDEBAR_KEY) === "true"; } catch { }
+  setSidebarCollapsed(sidebarCollapsed);
+  $("sidebarToggle").addEventListener("click", () => {
+    sidebarCollapsed = !sidebarCollapsed;
+    setSidebarCollapsed(sidebarCollapsed);
+  });
+
   $("tabs").addEventListener("click", e => {
     const b = e.target.closest("button[data-id]");
     if (b) activate(b.dataset.id);

@@ -43,7 +43,7 @@ app.MapGet("/api/dashboards", (IOptionsMonitor<AppOptions> o) => Results.Ok(new
 {
     o.CurrentValue.Title,
     o.CurrentValue.Rotation,
-    Dashboards = o.CurrentValue.Dashboards.Select(d => new { d.Id, d.Title, d.RotationSeconds, d.IncludeInRotation })
+    Dashboards = o.CurrentValue.Dashboards.Select(d => new { d.Id, d.Title, d.ShortTitle, d.RotationSeconds, d.IncludeInRotation })
 }));
 
 // One tab's display settings (never exposes SQL or connection strings)
@@ -104,6 +104,8 @@ public sealed class DashboardOptions
     /// <summary>Short URL-safe id, used in links like /#projects.</summary>
     public string Id { get; set; } = "";
     public string Title { get; set; } = "";
+    /// <summary>Compact title (up to 4 characters) shown as the tab's badge, e.g. "JSI". Empty = initials of Title.</summary>
+    public string? ShortTitle { get; set; }
 
     /// <summary>How often (ms) to check this tab's source for changes. Empty = LiveDashboards:PollMs.</summary>
     public int? PollMs { get; set; }

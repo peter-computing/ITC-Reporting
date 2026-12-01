@@ -104,6 +104,8 @@ Hover the timestamp to see the full date, plus when the rows were last actually 
 
 **Keyboard:** ↑/↓ switches tabs when the tab sidebar has focus (←/→ also works). In the grid, ↑/↓, PgUp/PgDn and Home/End move the selection.
 
+**Tab sidebar:** each tab shows a compact badge (its `ShortTitle`) next to its title. Click **‹** at the top of the sidebar to collapse it to a slim rail of badges and give the dashboard more room; hover a badge for the full title, and click **›** to expand it again. Each browser remembers the choice.
+
 **Detail pane:** close it with **×** (or Esc) to give the grid the full width. Reopen it with the **Details** button in the grid toolbar, by pressing Enter on the selected row, or by double-clicking a row. Each browser remembers whether it was open or closed.
 
 ## Configuration (`appsettings.json`)
@@ -144,6 +146,7 @@ Tabs can share a connection or each use their own, even on different servers.
 |---|---|
 | `Id` | Short, URL-safe name (used in `/#id` links and server logs) |
 | `Title` | Tab label |
+| `ShortTitle` | Compact title (up to 4 characters) shown as the tab's badge, e.g. `"JSI"`. Leave it out to use the title's initials ("Jobs Status Inquiry" → JSI; a one-word title uses its first three letters). |
 | `RotationSeconds` | How long this tab stays on screen during auto-rotate. Leave it out to use `Rotation:IntervalSeconds`. |
 | `IncludeInRotation` | `false` to skip this tab during auto-rotate (default `true`). |
 | `PollMs` | How often to check this tab's source for changes, in milliseconds (e.g. `5000` = every 5 s, `60000` = every minute). Leave it out to use the global `LiveDashboards:PollMs` (default 30 s). Minimum 250. |
