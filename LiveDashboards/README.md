@@ -104,6 +104,8 @@ Hover the timestamp to see the full date, plus when the rows were last actually 
 
 **Keyboard:** ↑/↓ switches tabs when the tab sidebar has focus (←/→ also works). In the grid, ↑/↓, PgUp/PgDn and Home/End move the selection.
 
+**Grid toolbar:** the tab's title and row count sit on the left, on the same row as the filter box and the Excel, PDF and Details buttons. When the grid is narrow (side panels open on a smaller screen), the buttons switch to icons (hover for their names) and a long title is shortened with "…", so everything stays on one row.
+
 **Tab sidebar:** each tab shows a compact badge (its `ShortTitle`) next to its title. Click **‹** at the top of the sidebar to collapse it to a slim rail of badges and give the dashboard more room; hover a badge for the full title, and click **›** to expand it again. Each browser remembers the choice.
 
 **Detail pane:** close it with **×** (or Esc) to give the grid the full width. Reopen it with the **Details** button in the grid toolbar, by pressing Enter on the selected row, or by double-clicking a row. Each browser remembers whether it was open or closed.

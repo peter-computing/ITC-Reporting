@@ -184,6 +184,8 @@
     rotation.restartDwell();   // the new tab gets its full time on screen
     if (pushHash && location.hash.slice(1) !== T.id) history.replaceState(null, "", `#${encodeURIComponent(T.id)}`);
     document.title = `${T.title} · ${appTitle}`;
+    $("tabTitle").textContent = T.title || T.id;      // compact title, on the same row as the export buttons
+    $("tabTitle").title = T.title || T.id;
     $("search").value = T.search;
     renderTabs();
 
@@ -749,8 +751,8 @@
 
   async function runExport(kind, btn) {
     if (!T?.cfg || !T.loaded || btn.disabled) return;
-    const label = btn.lastChild.textContent;
-    btn.disabled = true; btn.lastChild.textContent = " Exporting…";
+    const text = btn.querySelector(".btn-text"), label = text.textContent;
+    btn.disabled = true; text.textContent = "Exporting…";
     try {
       const spec = exportSpec(kind);
       const blob = kind === "xlsx" ? await LiveExport.xlsx(spec) : await LiveExport.pdf(spec);
@@ -759,7 +761,7 @@
       console.error(err);
       toast(`Couldn't create the ${kind === "xlsx" ? "Excel" : "PDF"} file: ${err.message}`);
     } finally {
-      btn.disabled = false; btn.lastChild.textContent = label;
+      btn.disabled = false; text.textContent = label;
     }
   }
   $("exportXlsx").addEventListener("click", e => runExport("xlsx", e.currentTarget));
