@@ -61,6 +61,7 @@ Use `-Name` to give the installation its own name. It sets the web address, the 
 - Any of these can still be set separately, and `-AppPath`, `-AppPoolName`, `-InstallPath` and `-SiteName` win over `-Name`. For example, `-Name OpsDashboards -AppPath ops` puts it at `/ops/`.
 - Names can use letters, digits, `-`, `_` and `.`, with no spaces.
 - **Several installations side by side:** each `-Name` gets its own folder, `appsettings.json` and app pool, so different teams can have their own dashboards on one server.
+- **One app pool per installation.** ASP.NET Core apps hosted in-process (as this one is) can't share an app pool; a second app in the same pool fails with HTTP 500.35. The installer refuses an `-AppPoolName` that another site or application already uses.
 - **Updating:** run the installer again with the **same `-Name`** (and the same other options). A different name creates a second installation rather than updating the first.
 - Without `-Name`, the names are `/dashboards/`, `LiveDashboards` and `C:\inetpub\LiveDashboards`, as before.
 
@@ -119,6 +120,8 @@ Add `-InstallMissingFeatures` if the IIS *Windows Authentication* or *URL Author
 | Symptom | Fix |
 |---|---|
 | **HTTP 500.19** | The ASP.NET Core Hosting Bundle isn't installed, or IIS wasn't restarted after installing it. Install it, then run `iisreset`. |
+| **HTTP 500.19, error code `0x80070021`** ("section is locked at a parent level") | The server locks a section that the app's `web.config` sets. The error page's *Module* or *Config Section* line names it. Unlock it for this app only: `%windir%\system32\inetsrv\appcmd.exe unlock config "Default Web Site/dashboards" -section:system.webServer/<section>` (use your own site/app path). |
+| **HTTP 500.35** ("multiple in-process applications in the same process") | Two ASP.NET Core apps share an app pool. Give each its own pool: re-run the installer with a different `-Name` or `-AppPoolName`. |
 | **HTTP 500.30 / 500.31** | The app failed to start. Look in Event Viewer > Application (source *IIS AspNetCore Module V2*), or set `stdoutLogEnabled="true"` in `web.config` and read `logs\stdout_*.log`. Usually a typo in `appsettings.json`. |
 | **Tab shows "Data source unavailable"** | The app pool account can't reach that database. Check the connection string and run `Grant-SqlAccess.sql` for the right login (see step 4). Event Viewer > Application has the exact SQL error. |
 | **Header says "Polling every Ns" instead of "Live"** | The browser couldn't load the SignalR client from the CDN (common on locked-down networks). Everything still works, just less instantly. To fix it, host the script locally (see the main README). |

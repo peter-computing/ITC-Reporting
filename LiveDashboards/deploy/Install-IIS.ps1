@@ -50,7 +50,8 @@
     Where the files go (default C:\inetpub\LiveDashboards).
 
 .PARAMETER AppPoolName
-    Application pool name (default "LiveDashboards").
+    Application pool name (default "LiveDashboards"). Each installation needs its own
+    pool: the script refuses a pool that another site or application already uses.
 
 .PARAMETER ServiceAccount
     Optional domain account for the app pool, e.g. to reach a remote SQL Server
@@ -243,6 +244,23 @@ foreach ($f in $features) {
 Import-Module WebAdministration
 
 # ---------------------------------------------------------------- app pool
+# ASP.NET Core in-process hosting allows only ONE app per app pool (a second one fails
+# with HTTP 500.35), so refuse a pool that another site or application already uses.
+$thisApp = $(if ($NewSite) { "$SiteName/" } else { "$SiteName/$AppPath" })
+$poolUsers = @()
+foreach ($site in Get-ChildItem IIS:\Sites) {
+    if ($site.applicationPool -eq $AppPoolName) { $poolUsers += "$($site.Name)/" }
+    foreach ($app in @(Get-WebApplication -Site $site.Name)) {
+        if ($app.applicationPool -eq $AppPoolName) { $poolUsers += "$($site.Name)$($app.path)" }
+    }
+}
+$others = @($poolUsers | Where-Object { $_.TrimEnd('/') -ine $thisApp.TrimEnd('/') })
+if ($others.Count -gt 0) {
+    throw "App pool '$AppPoolName' is already used by: $($others -join ', '). " +
+          "ASP.NET Core apps can't share an app pool (the second one fails with HTTP 500.35). " +
+          "Use a different -Name or -AppPoolName for this installation."
+}
+
 Write-Step "Configuring application pool '$AppPoolName'"
 $poolPath = "IIS:\AppPools\$AppPoolName"
 if (-not (Test-Path $poolPath)) {
