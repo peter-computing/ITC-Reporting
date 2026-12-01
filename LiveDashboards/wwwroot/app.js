@@ -577,6 +577,21 @@
     const id = list[(moves[e.key] + list.length) % list.length];
     activate(id).then(() => document.getElementById(`tab-${id}`)?.focus());
   });
+  // Clicking the title goes home: the first tab, with its filter cleared and the grid scrolled to the top.
+  // (Ctrl/middle-click still opens a fresh copy in a new tab.)
+  $("homeLink").addEventListener("click", async e => {
+    if (e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    const first = tabs.keys().next().value;
+    if (!first) { location.href = "./"; return; }
+    history.replaceState(null, "", location.pathname + location.search);
+    await activate(first, { pushHash: false });
+    const search = $("search");
+    if (search.value) { search.value = ""; search.dispatchEvent(new Event("input", { bubbles: true })); }
+    $("gridWrap").scrollTop = 0;
+    window.scrollTo({ top: 0 });
+  });
+
   addEventListener("hashchange", () => {
     const id = decodeURIComponent(location.hash.slice(1));
     if (id && id !== T?.id && tabs.has(id)) activate(id, { pushHash: false });

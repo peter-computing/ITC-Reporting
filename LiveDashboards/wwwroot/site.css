@@ -44,6 +44,9 @@
   }
   header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
   h1 { font-size: 20px; font-weight: 600; margin: 0; }
+  .home-link { color: inherit; text-decoration: none; border-radius: 6px; }
+  .home-link:hover { color: var(--selected-edge); }
+  .home-link:focus-visible { outline: 2px solid var(--selected-edge); outline-offset: 3px; }
   .meta { color: var(--text-secondary); font-size: 13px; display: flex; gap: 16px; align-items: center; }
   .live { display: inline-flex; align-items: center; gap: 6px; font-weight: 600; color: var(--text-primary); }
   .fresh { display: inline-flex; align-items: center; gap: 6px; font-variant-numeric: tabular-nums; }
