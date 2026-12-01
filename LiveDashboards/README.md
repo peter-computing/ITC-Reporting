@@ -280,7 +280,7 @@ Each tab chooses which columns to aggregate and how, in two places:
 
 ## Dashboard editor and roles
 
-`editor.html` (the **Edit dashboards** button in the header) is a drag-and-drop editor for the tabs in `appsettings.json`. It is off until the installer runs with `-EnableEditor` (see `deploy/README-IIS.md`).
+`editor.html` (**Edit dashboards** at the bottom of the sidebar, shown only to Editors and Admins) is a drag-and-drop editor for the tabs in `appsettings.json`. It is off until the installer runs with `-EnableEditor` (see `deploy/README-IIS.md`).
 
 ### Roles
 

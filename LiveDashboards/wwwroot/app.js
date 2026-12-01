@@ -963,8 +963,10 @@
     }
   }
 
-  // "Edit dashboards" menu entry for editors and admins (and as a sign-in entry point once roles are set up;
-  // the editor itself signs people in and turns away anyone without the Editor or Admin role).
+  // "Edit dashboards" menu entry: only for Editors and Admins.
+  // The dashboards don't require sign-in, so if we don't know who this is yet, ask for Windows sign-in
+  // quietly (intranet browsers do this automatically, without a prompt). Anyone who can't sign in, or
+  // signs in without the Editor or Admin role, never sees the entry.
   // It sits at the bottom of the sidebar; when there's no sidebar (one tab), it shows in the header instead.
   let canOpenEditor = false;
   function updateEditEntry() {
@@ -972,10 +974,13 @@
     $("sbMenu").hidden = !canOpenEditor || !sidebarShown;
     $("editLink").hidden = !canOpenEditor || sidebarShown;
   }
-  fetch("api/me", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(me => {
-    canOpenEditor = !!me && (me.canEdit || (me.signInAvailable && me.editorsConfigured && !me.name));
+  const getMe = url => fetch(url, { cache: "no-store", credentials: "same-origin" }).then(r => r.ok ? r.json() : null).catch(() => null);
+  (async () => {
+    let me = await getMe("api/me");
+    if (me && !me.canEdit && !me.name && me.signInAvailable && me.editorsConfigured) me = await getMe("api/me?signin=true");
+    canOpenEditor = !!me?.canEdit;
     updateEditEntry();
-  }).catch(() => { /* not critical */ });
+  })();
 
   (async () => {
     try { await loadTabList(); }
