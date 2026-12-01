@@ -69,7 +69,7 @@ The script prints the resolved names before it changes anything, so you can stop
 
 The script:
 - checks the prerequisites and tells you exactly what's missing
-- creates an app pool (No Managed Code, always running, no idle shutdown, nightly recycle at 3:00 AM)
+- creates an app pool with the recommended settings (No Managed Code, always running, no idle shutdown, one worker process, nightly recycle at 3:00 AM). **If the app pool already exists, its settings are left exactly as they are**; the installer only reads its identity, and warns about settings that affect the dashboard (Classic pipeline, more than one worker process, idle shutdown). Add `-ResetAppPool` to re-apply the recommended settings to an existing pool.
 - copies the files to `C:\inetpub\LiveDashboards` (change with `-InstallPath`)
 - grants the app pool read access to the app folder, write access to `logs\` only, and locks `appsettings.json` down to Administrators, SYSTEM and the app pool
 - creates the IIS application or site, starts it, and checks that it answers

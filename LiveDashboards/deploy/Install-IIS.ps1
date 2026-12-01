@@ -53,10 +53,18 @@
     Application pool name (default "LiveDashboards"). Each installation needs its own
     pool: the script refuses a pool that another site or application already uses.
 
+.PARAMETER ResetAppPool
+    Re-apply the recommended settings to an app pool that already exists (No Managed Code,
+    Integrated pipeline, always running, no idle shutdown, one worker process, nightly
+    recycle at 3:00 AM, and the identity from -ServiceAccount or ApplicationPoolIdentity).
+    Without it, an existing pool's settings are never changed; only a pool the script
+    creates gets these settings.
+
 .PARAMETER ServiceAccount
     Optional domain account for the app pool, e.g. to reach a remote SQL Server
     with Windows authentication. Prompts for the password. Without it, the
-    pool runs as "IIS AppPool\<AppPoolName>".
+    pool runs as "IIS AppPool\<AppPoolName>". Applies only when the script creates
+    the pool, or with -ResetAppPool; an existing pool keeps its identity.
 
 .PARAMETER WindowsAuth
     Require Windows sign-in (any domain user). Turns off anonymous access.
@@ -107,6 +115,7 @@ param(
     [string] $InstallPath = "C:\inetpub\LiveDashboards",
     [string] $AppPoolName = "LiveDashboards",
     [string] $ServiceAccount = "",
+    [switch] $ResetAppPool,
     [switch] $WindowsAuth,
     [string[]] $AllowGroups = @(),
     [switch] $OverwriteConfig,
@@ -261,34 +270,63 @@ if ($others.Count -gt 0) {
           "Use a different -Name or -AppPoolName for this installation."
 }
 
-Write-Step "Configuring application pool '$AppPoolName'"
 $poolPath = "IIS:\AppPools\$AppPoolName"
-if (-not (Test-Path $poolPath)) {
-    New-WebAppPool -Name $AppPoolName | Out-Null
-    Write-Ok "Created"
-}
-Set-ItemProperty $poolPath -Name managedRuntimeVersion -Value ""            # "No Managed Code" (required for ASP.NET Core)
-Set-ItemProperty $poolPath -Name managedPipelineMode   -Value "Integrated"
-Set-ItemProperty $poolPath -Name startMode             -Value "AlwaysRunning"  # start with IIS, not on first request
-Set-ItemProperty $poolPath -Name processModel.idleTimeout -Value ([TimeSpan]::Zero)   # keep change checks running
-Set-ItemProperty $poolPath -Name processModel.maxProcesses -Value 1           # SignalR needs a single worker process
-# Recycle once a night at 3:00 AM instead of the default every 29 hours (which drifts into business hours).
-Set-ItemProperty $poolPath -Name recycling.periodicRestart.time -Value ([TimeSpan]::Zero)
-Clear-ItemProperty $poolPath -Name recycling.periodicRestart.schedule
-Set-ItemProperty $poolPath -Name recycling.periodicRestart.schedule -Value @{ value = "03:00:00" }
+$poolExisted = Test-Path $poolPath
 
-if ($ServiceAccount) {
-    $cred = Get-Credential -UserName $ServiceAccount -Message "Password for the app pool account $ServiceAccount"
-    Set-ItemProperty $poolPath -Name processModel -Value @{
-        userName     = $cred.UserName
-        password     = $cred.GetNetworkCredential().Password
-        identityType = 3   # SpecificUser
+if ($poolExisted -and -not $ResetAppPool) {
+    # Existing pool: leave every setting exactly as it is (identity, recycling, idle timeout,
+    # start mode...). Only read its identity, which the folder permissions below need.
+    Write-Step "Using existing application pool '$AppPoolName' (its settings are left unchanged)"
+    $pool = Get-Item $poolPath
+    switch ([string]$pool.processModel.identityType) {
+        "SpecificUser"   { $identity = [string]$pool.processModel.userName }
+        "NetworkService" { $identity = "NT AUTHORITY\NETWORK SERVICE" }
+        "LocalSystem"    { $identity = "NT AUTHORITY\SYSTEM" }
+        "LocalService"   { $identity = "NT AUTHORITY\LOCAL SERVICE" }
+        default          { $identity = "IIS AppPool\$AppPoolName" }
     }
-    $identity = $cred.UserName
     Write-Ok "Runs as $identity"
+    if ($ServiceAccount -and $ServiceAccount -ine $identity) {
+        Write-Warn2 "-ServiceAccount was ignored: the existing pool keeps running as $identity. Add -ResetAppPool to change it."
+    }
+    # Advice only: nothing below changes the pool.
+    if ([string]$pool.managedPipelineMode -ne "Integrated") {
+        Write-Warn2 "The pool uses the Classic pipeline; ASP.NET Core needs Integrated. Change it in IIS Manager, or re-run with -ResetAppPool."
+    }
+    if ([int]$pool.processModel.maxProcesses -gt 1) {
+        Write-Warn2 "The pool allows $($pool.processModel.maxProcesses) worker processes; live updates need 1 (Maximum Worker Processes = 1)."
+    }
+    if ($pool.processModel.idleTimeout -gt [TimeSpan]::Zero) {
+        Write-Warn2 "The pool stops after $([int]$pool.processModel.idleTimeout.TotalMinutes) idle minutes, so change checks pause until the next visit (Idle Time-out = 0 keeps them running)."
+    }
 } else {
-    Set-ItemProperty $poolPath -Name processModel.identityType -Value 4   # ApplicationPoolIdentity
-    $identity = "IIS AppPool\$AppPoolName"
+    if ($poolExisted) { Write-Step "Resetting application pool '$AppPoolName' to the recommended settings (-ResetAppPool)" }
+    else {
+        Write-Step "Creating application pool '$AppPoolName'"
+        New-WebAppPool -Name $AppPoolName | Out-Null
+    }
+    Set-ItemProperty $poolPath -Name managedRuntimeVersion -Value ""            # "No Managed Code" (recommended for ASP.NET Core)
+    Set-ItemProperty $poolPath -Name managedPipelineMode   -Value "Integrated"
+    Set-ItemProperty $poolPath -Name startMode             -Value "AlwaysRunning"  # start with IIS, not on first request
+    Set-ItemProperty $poolPath -Name processModel.idleTimeout -Value ([TimeSpan]::Zero)   # keep change checks running
+    Set-ItemProperty $poolPath -Name processModel.maxProcesses -Value 1           # SignalR needs a single worker process
+    # Recycle once a night at 3:00 AM instead of the default every 29 hours (which drifts into business hours).
+    Set-ItemProperty $poolPath -Name recycling.periodicRestart.time -Value ([TimeSpan]::Zero)
+    Clear-ItemProperty $poolPath -Name recycling.periodicRestart.schedule
+    Set-ItemProperty $poolPath -Name recycling.periodicRestart.schedule -Value @{ value = "03:00:00" }
+
+    if ($ServiceAccount) {
+        $cred = Get-Credential -UserName $ServiceAccount -Message "Password for the app pool account $ServiceAccount"
+        Set-ItemProperty $poolPath -Name processModel -Value @{
+            userName     = $cred.UserName
+            password     = $cred.GetNetworkCredential().Password
+            identityType = 3   # SpecificUser
+        }
+        $identity = $cred.UserName
+    } else {
+        Set-ItemProperty $poolPath -Name processModel.identityType -Value 4   # ApplicationPoolIdentity
+        $identity = "IIS AppPool\$AppPoolName"
+    }
     Write-Ok "Runs as $identity"
 }
 
