@@ -66,6 +66,14 @@
     pool runs as "IIS AppPool\<AppPoolName>". Applies only when the script creates
     the pool, or with -ResetAppPool; an existing pool keeps its identity.
 
+.PARAMETER EnableEditor
+    Turn on the dashboard editor (editor.html) and the Viewer / Editor / Admin roles:
+    enables IIS Windows Authentication for the app (anonymous access stays as it is, so
+    an empty Viewer role still lets anyone view), and lets the app write appsettings.json
+    and App_Data (drafts, backups, review log). Remembered on later updates.
+    The first Admin is added from the server itself: open http://localhost/<app>/editor.html
+    on the IIS server and use Security.
+
 .PARAMETER WindowsAuth
     Require Windows sign-in (any domain user). Turns off anonymous access.
 
@@ -117,6 +125,7 @@ param(
     [string] $ServiceAccount = "",
     [switch] $ResetAppPool,
     [switch] $WindowsAuth,
+    [switch] $EnableEditor,
     [string[]] $AllowGroups = @(),
     [switch] $OverwriteConfig,
     [switch] $InstallMissingFeatures
@@ -231,9 +240,14 @@ function Install-IisFeature([string]$serverName, [string]$clientName) {
     else { Enable-WindowsOptionalFeature -Online -FeatureName $clientName -All -NoRestart | Out-Null }
 }
 
+$editorMarker = Join-Path $InstallPath "App_Data\.editor-enabled"
+if (-not $EnableEditor -and (Test-Path $editorMarker)) {
+    $EnableEditor = [switch]$true
+    Write-Ok "Dashboard editor stays enabled (it was enabled on an earlier install)"
+}
 $useWindowsAuth = $WindowsAuth -or ($AllowGroups.Count -gt 0)
 $features = @(@{ Module = "WebSocketModule"; Server = "Web-WebSockets"; Client = "IIS-WebSockets"; Label = "WebSocket Protocol"; Required = $false })
-if ($useWindowsAuth)          { $features += @{ Module = "WindowsAuthenticationModule"; Server = "Web-Windows-Auth"; Client = "IIS-WindowsAuthentication"; Label = "Windows Authentication"; Required = $true } }
+if ($useWindowsAuth -or $EnableEditor) { $features += @{ Module = "WindowsAuthenticationModule"; Server = "Web-Windows-Auth"; Client = "IIS-WindowsAuthentication"; Label = "Windows Authentication"; Required = $true } }
 if ($AllowGroups.Count -gt 0) { $features += @{ Module = "UrlAuthorizationModule";      Server = "Web-Url-Auth";     Client = "IIS-URLAuthorization";      Label = "URL Authorization";      Required = $true } }
 
 foreach ($f in $features) {
@@ -351,7 +365,7 @@ $keep = @("app_offline.htm")
 if (-not $OverwriteConfig) { $keep += @("appsettings.json", "appsettings.Production.json") }
 
 # /MIR mirrors the package; excluded files are neither copied nor deleted on the server.
-$roboArgs = @($SourcePath, $InstallPath, "/MIR", "/R:3", "/W:2", "/NFL", "/NDL", "/NJH", "/NJS", "/NP", "/XD", "logs", "/XF") + $keep
+$roboArgs = @($SourcePath, $InstallPath, "/MIR", "/R:3", "/W:2", "/NFL", "/NDL", "/NJH", "/NJS", "/NP", "/XD", "logs", "App_Data", "/XF") + $keep
 & robocopy @roboArgs | Out-Null
 if ($LASTEXITCODE -ge 8) {
     if (Test-Path $offline) { Remove-Item $offline -Force }
@@ -375,10 +389,19 @@ Write-Step "Setting folder permissions for $identity"
 & icacls (Join-Path $InstallPath "logs") /grant "${identity}:(OI)(CI)M" /T /C /Q | Out-Null
 # appsettings.json can hold connection strings: limit it to admins, SYSTEM and the app pool.
 $appsettings = Join-Path $InstallPath "appsettings.json"
+$settingsRight = $(if ($EnableEditor) { "M" } else { "R" })     # the editor publishes into appsettings.json
 if (Test-Path $appsettings) {
-    & icacls $appsettings /inheritance:r /grant:r "*S-1-5-32-544:F" "*S-1-5-18:F" "${identity}:R" /C /Q | Out-Null
+    & icacls $appsettings /inheritance:r /grant:r "*S-1-5-32-544:F" "*S-1-5-18:F" "${identity}:$settingsRight" /C /Q | Out-Null
 }
-Write-Ok "Read access to the app, write access to logs\"
+if ($EnableEditor) {
+    $appData = Join-Path $InstallPath "App_Data"
+    New-Item -ItemType Directory -Path $appData -Force | Out-Null
+    & icacls $appData /grant "${identity}:(OI)(CI)M" /T /C /Q | Out-Null
+    Set-Content -Path $editorMarker -Value "Dashboard editor enabled $(Get-Date -Format s)" -Encoding UTF8
+    Write-Ok "Read access to the app; write access to logs\, App_Data\ and appsettings.json (dashboard editor)"
+} else {
+    Write-Ok "Read access to the app, write access to logs\"
+}
 
 # ---------------------------------------------------------------- site / application
 if ($NewSite) {
@@ -448,6 +471,12 @@ if ($useWindowsAuth) {
     }
 }
 
+if ($EnableEditor -and -not $useWindowsAuth) {
+    Write-Step "Enabling Windows sign-in for the dashboard editor"
+    Set-WebConfigurationProperty -PSPath $apphost -Location $location -Filter "$authBase/windowsAuthentication" -Name enabled -Value $true
+    Write-Ok "Windows Authentication on (anonymous viewing unchanged; the Viewer role decides who may view)"
+}
+
 # ---------------------------------------------------------------- start
 Write-Step "Starting"
 if (Test-Path $offline) { Remove-Item $offline -Force }
@@ -484,6 +513,10 @@ if (-not $ServiceAccount) {
     Write-Host "    (DOMAIN\$($env:COMPUTERNAME)`$) instead, or re-run with -ServiceAccount."
 }
 Write-Host "  - For HTTPS, see README-IIS.md."
+if ($EnableEditor) {
+    Write-Host "  - Dashboard editor: $($url)editor.html. Until an Admin is set, open it on this server"
+    Write-Host "    (http://localhost/...) and add yourself under Security."
+}
 if (-not $useWindowsAuth) {
     Write-Host "  - Anyone who can reach this server can open the dashboards. Re-run with -WindowsAuth or -AllowGroups to require sign-in."
 }

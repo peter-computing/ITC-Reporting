@@ -131,6 +131,7 @@
   // ---------------------------------------------------------------- tabs
   async function loadTabList() {
     const res = await fetch("api/dashboards", { cache: "no-store" });
+    if (res.status === 403) throw new Error("you don't have access to these dashboards. Ask an admin to add you to the Viewer role.");
     if (!res.ok) throw new Error(`Dashboards: HTTP ${res.status}`);
     const data = await res.json();
     appTitle = data.title || appTitle;
@@ -943,6 +944,11 @@
       setTimeout(connect, 10000);
     }
   }
+
+  // Show "Edit dashboards" to editors and admins (and as a sign-in entry point when roles are set up).
+  fetch("api/me", { cache: "no-store" }).then(r => r.ok ? r.json() : null).then(me => {
+    if (me && (me.canEdit || (me.signInAvailable && me.editorsConfigured && !me.name))) $("editLink").hidden = false;
+  }).catch(() => { /* not critical */ });
 
   (async () => {
     try { await loadTabList(); }

@@ -278,9 +278,45 @@ Each tab chooses which columns to aggregate and how, in two places:
 
 `sum` and `avg` on a text column, and `min`/`max` on a yes/no (bit) column, are rejected by SQL Server, so that tab shows "Data source unavailable" once it hits its row limit. Use `count` or `distinct` for those columns.
 
+## Dashboard editor and roles
+
+`editor.html` (the **Edit dashboards** button in the header) is a drag-and-drop editor for the tabs in `appsettings.json`. It is off until the installer runs with `-EnableEditor` (see `deploy/README-IIS.md`).
+
+### Roles
+
+Set in `LiveDashboards:Security:Roles`, or from the editor's **Security** page. Members are AD users or groups (`DOMAIN\name`). `*` means any signed-in user. Each role includes the ones below it.
+
+| Role | Who | Can |
+|---|---|---|
+| **Viewer** | Everyone who reads the dashboards | Open the dashboards. **Leave the list empty to let anyone view without signing in.** |
+| **Editor** | Business power users | Change how existing tabs look: title, columns (drag in/out, order, labels, formats, grid/detail, totals, export), summary tiles, status colors, sort, related rows, rotation, tab order. Uses the tab's existing connection and query. Saves become **drafts for an admin to review**. |
+| **Admin** | DB admins and analysts | Everything editors can, plus the data: connections, SQL queries, row limits, refresh intervals, key columns. Creates and deletes tabs, reviews and publishes or rejects drafts (with a line-by-line diff), and manages roles. |
+
+```json
+"Security": {
+  "Roles": {
+    "Viewer": [],
+    "Editor": [ "CONTOSO\\BI Power Users" ],
+    "Admin":  [ "CONTOSO\\BI Admins" ]
+  }
+}
+```
+
+**First-time setup:** while the Admin list is empty, anyone opening the editor **on the IIS server itself** (`http://localhost/...`) is treated as an admin. Use **Security** to add yourself or your admin group. From then on the localhost exception no longer applies.
+
+### How changes are saved
+
+- **Publishing** writes the tab into the live `appsettings.json`. Open dashboards pick it up within seconds, with no restart.
+- Every write is checked against the version you loaded. If someone else changed the file in the meantime, you get a conflict instead of overwriting their change. Use **View JSON** to copy your work, then reload.
+- A timestamped copy of the previous file goes to `App_Data\config-backups` before every write (the last 100 are kept).
+- Drafts live in `App_Data\drafts` and decisions in `App_Data\review-log.jsonl` (shown under **Recent activity**).
+- Editors can't change a tab's data settings, even through the API. When a draft is published, the tab's connection, query, row limit, refresh interval and key column are always taken from the currently published version.
+- Connection strings are shown with passwords masked as `********`. Leave the mask in place to keep the saved password.
+- The editor rewrites `appsettings.json` as plain JSON, so **comments in that file are lost** on the first publish. Keep notes elsewhere.
+
 ## Read-only by design
 
-- The app has no write endpoints. Its only SQL statements are each tab's `Query` and `ChangeQuery`.
+- The dashboards never write to your databases. The only SQL statements are each tab's `Query` and `ChangeQuery`, plus, for admins in the editor, a sample of an admin's query (`TOP` 25 rows) and its column list. The editor writes only to `appsettings.json` and `App_Data`.
 - In production, give each login only `db_datareader` on its source (plus `VIEW CHANGE TRACKING` if you use Change Tracking).
 - Queries and connection strings are never sent to the browser.
 
@@ -298,9 +334,13 @@ Each tab chooses which columns to aggregate and how, in two places:
 |---|---|
 | `Program.cs` | Endpoints, config model, SignalR hub, per-tab `ChangeWatcher` and refresh status |
 | `appsettings.json` | Connection strings and all tab configuration |
-| `wwwroot/index.html` | Layout and styles (follows the OS light or dark setting) |
+| `wwwroot/index.html` | Dashboard layout (follows the OS light or dark setting) |
 | `wwwroot/app.js` | Tabs, grid, detail pane, tiles, live updates |
 | `wwwroot/export.js` | Excel and PDF export, written in the browser with no libraries |
+| `Security.cs` | Viewer / Editor / Admin roles and authorization |
+| `Editor.cs` | Editor and admin API: drafts, review, publishing, connections, roles, config backups |
+| `wwwroot/editor.html`, `editor.js`, `editor.css` | The drag-and-drop dashboard editor |
+| `wwwroot/site.css` | Styles shared by the dashboards and the editor |
 | `db/setup.sql` | Two demo databases |
 | `db/test-external-change.sql` | Statements to test live updates on both tabs |
 | `web.config` | IIS hosting settings (in-process, WebSockets, no caching of the page) |

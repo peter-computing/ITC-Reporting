@@ -90,12 +90,32 @@ The script:
 
    **SQL logins instead of Windows auth:** put `User ID=...;Password=...` in the connection string and leave the app pool identity alone. `appsettings.json` is already locked down for that reason.
 
+## 4b. Turn on the dashboard editor (optional)
+
+Run the installer again with your usual parameters plus `-EnableEditor`:
+
+```powershell
+.\Install-IIS.ps1 -Name DwDashboard -EnableEditor
+```
+
+This:
+
+- turns on **Windows Authentication** for the app, so people can sign in. Anonymous access is left as it is, so an empty Viewer role still lets anyone view;
+- lets the app pool **modify** `appsettings.json` and `App_Data\` (drafts, backups, review log). Nothing else becomes writable.
+
+It is remembered: later updates keep the editor on without the switch.
+
+Then, **on the IIS server**, open `http://localhost/<app>/editor.html`, go to **Security**, and add yourself (or your admin group) to **Admin**, and your power users to **Editor**. Until an admin is set, only requests from the server itself get admin rights.
+
+> If you use `-WindowsAuth` or `-AllowGroups`, sign-in is already on; `-EnableEditor` then only adds the write permissions.
+
 ## 5. Updating to a new version
 
 Build a new package, extract it on the server, and run `Install-IIS.ps1` again **with the same parameters** you used to install.
 
 - Users see a brief "being updated" page for a few seconds; open dashboards reconnect on their own.
 - Your `appsettings.json` is **kept**. To replace it with the package's copy, add `-OverwriteConfig`.
+- `App_Data\` (editor drafts, config backups, review log) is never touched by updates.
 
 ## Recommended for production
 

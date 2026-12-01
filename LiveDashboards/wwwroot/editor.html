@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dashboard editor</title>
+<link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="editor.css">
+</head>
+<body>
+<div class="viz-root ed-root">
+  <header>
+    <h1>Dashboard editor <span class="ed-app" id="appTitle"></span></h1>
+    <div class="meta">
+      <span id="who"></span>
+      <a class="tool-btn" href="./">Back to dashboards</a>
+    </div>
+  </header>
+
+  <div class="ed-body" id="edBody" hidden>
+    <aside class="card ed-side">
+      <nav class="ed-nav" aria-label="Editor sections">
+        <button type="button" data-view="tabs" aria-current="page">Tabs</button>
+        <button type="button" data-view="review" class="admin-only">Review <span class="ed-badge" id="reviewCount" hidden></span></button>
+        <button type="button" data-view="connections" class="admin-only">Connections</button>
+        <button type="button" data-view="security" class="admin-only">Security</button>
+      </nav>
+
+      <div class="ed-side-sec">
+        <div class="ed-side-head">
+          <h2>Tabs</h2>
+          <button type="button" class="tool-btn admin-only" id="newTab">+ New tab</button>
+        </div>
+        <p class="ed-hint">Drag to change the order.</p>
+        <ul class="ed-tablist" id="tabList" data-zone="tabs"></ul>
+        <div class="ed-orderbar" id="orderBar" hidden>
+          <span>Tab order changed</span>
+          <button type="button" class="tool-btn primary" id="saveOrder"></button>
+          <button type="button" class="tool-btn" id="undoOrder">Undo</button>
+        </div>
+      </div>
+
+      <div class="ed-side-sec">
+        <h2>Recent activity</h2>
+        <ul class="ed-activity" id="activity"></ul>
+      </div>
+    </aside>
+
+    <main class="ed-main" id="main" aria-live="polite"></main>
+  </div>
+
+  <div class="card ed-message" id="message" hidden></div>
+  <div class="toast" id="toast" role="alert" hidden></div>
+
+  <dialog class="card ed-dialog" id="jsonDialog">
+    <div class="ed-dialog-head"><h2>Tab settings (JSON)</h2><button type="button" class="tool-btn" data-close>Close</button></div>
+    <p class="ed-hint">This is what will be written to appsettings.json for this tab.</p>
+    <pre id="jsonText"></pre>
+  </dialog>
+</div>
+<script src="editor.js"></script>
+</body>
+</html>

@@ -1,5 +1,8 @@
 using System.Data;
 using System.Collections.Concurrent;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Server.IIS;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Options;
@@ -20,6 +23,26 @@ builder.Services.AddSingleton<RowRepository>();
 builder.Services.AddSingleton<RefreshStatusStore>();
 builder.Services.AddHostedService<ChangeWatcher>();
 
+// ---- Security roles (Viewer / Editor / Admin) – see Security.cs
+// Windows sign-in comes from IIS when its Windows Authentication is enabled for this app.
+builder.Services.AddHttpContextAccessor();
+builder.Services.AddSingleton<RoleService>();
+builder.Services.AddSingleton<IAuthorizationHandler, RoleRequirementHandler>();
+var authentication = builder.Services.AddAuthentication(
+    SecurityEnv.WindowsAuth ? IISServerDefaults.AuthenticationScheme : NoSignInHandler.Scheme);
+if (!SecurityEnv.WindowsAuth)
+    authentication.AddScheme<AuthenticationSchemeOptions, NoSignInHandler>(NoSignInHandler.Scheme, null);
+builder.Services.AddAuthorization(o =>
+{
+    o.AddPolicy(Policies.Viewer, p => p.AddRequirements(new RoleRequirement(AppRole.Viewer)));
+    o.AddPolicy(Policies.Editor, p => p.AddRequirements(new RoleRequirement(AppRole.Editor)));
+    o.AddPolicy(Policies.Admin, p => p.AddRequirements(new RoleRequirement(AppRole.Admin)));
+});
+
+// ---- Dashboard editor (Editor.cs)
+builder.Services.AddSingleton<ConfigStore>();
+builder.Services.AddSingleton<DraftStore>();
+
 var app = builder.Build();
 
 // Under an IIS sub-application (e.g. /dashboards) make sure the page is
@@ -37,6 +60,8 @@ app.Use(async (ctx, next) =>
 
 app.UseDefaultFiles();   // serves wwwroot/index.html at "/"
 app.UseStaticFiles();
+app.UseAuthentication();
+app.UseAuthorization();
 
 // Tab list
 app.MapGet("/api/dashboards", (IOptionsMonitor<AppOptions> o) => Results.Ok(new
@@ -44,7 +69,7 @@ app.MapGet("/api/dashboards", (IOptionsMonitor<AppOptions> o) => Results.Ok(new
     o.CurrentValue.Title,
     o.CurrentValue.Rotation,
     Dashboards = o.CurrentValue.Dashboards.Select(d => new { d.Id, d.Title, d.ShortTitle, d.RotationSeconds, d.IncludeInRotation })
-}));
+})).RequireAuthorization(Policies.Viewer);
 
 // One tab's display settings (never exposes SQL or connection strings)
 app.MapGet("/api/dashboards/{id}/config", (string id, IOptionsMonitor<AppOptions> o) =>
@@ -56,21 +81,24 @@ app.MapGet("/api/dashboards/{id}/config", (string id, IOptionsMonitor<AppOptions
             RefreshMs = o.CurrentValue.EffectivePollMs(d),
             MaxRows = o.CurrentValue.EffectiveMaxRows(d)
         })
-        : Results.NotFound());
+        : Results.NotFound()).RequireAuthorization(Policies.Viewer);
 
 // When the server last checked this tab's source, and whether that worked
 app.MapGet("/api/dashboards/{id}/status", (string id, IOptionsMonitor<AppOptions> o, RefreshStatusStore store) =>
     o.CurrentValue.Find(id) is { } d
         ? Results.Ok(store.Get(d.Id))
-        : Results.NotFound());
+        : Results.NotFound()).RequireAuthorization(Policies.Viewer);
 
 // One tab's rows
 app.MapGet("/api/dashboards/{id}/rows", async (string id, IOptionsMonitor<AppOptions> o, RowRepository repo) =>
     o.CurrentValue.Find(id) is { } d
         ? Results.Ok(await repo.GetAllAsync(d, o.CurrentValue.EffectiveMaxRows(d)))
-        : Results.NotFound());
+        : Results.NotFound()).RequireAuthorization(Policies.Viewer);
 
-app.MapHub<DashboardHub>("/hubs/dashboard");
+app.MapHub<DashboardHub>("/hubs/dashboard").RequireAuthorization(Policies.Viewer);
+
+// Who am I, the editor, and the admin pages (Editor.cs)
+app.MapEditorApi();
 
 app.Run();
 
@@ -88,6 +116,8 @@ public sealed class AppOptions
     /// <summary>Automatic tab rotation (e.g. for a wall screen).</summary>
     public RotationOptions Rotation { get; set; } = new();
     public List<DashboardOptions> Dashboards { get; set; } = [];
+    /// <summary>Viewer / Editor / Admin role members (AD users or groups). See Security.cs.</summary>
+    public SecurityOptions Security { get; set; } = new();
 
     public DashboardOptions? Find(string id) =>
         Dashboards.FirstOrDefault(d => string.Equals(d.Id, id, StringComparison.OrdinalIgnoreCase));
@@ -290,7 +320,7 @@ public sealed class RowRepository(IConfiguration config)
     }
 
     /// <summary>Reads one value, normalising dates: DATE → "yyyy-MM-dd" (no time-zone shift), DATETIME → UTC if configured.</summary>
-    private static object? ReadValue(SqlDataReader r, int i, DashboardOptions d)
+    internal static object? ReadValue(SqlDataReader r, int i, DashboardOptions d)
     {
         object? v = r.IsDBNull(i) ? null : r.GetValue(i);
         if (v is DateTime dt)
