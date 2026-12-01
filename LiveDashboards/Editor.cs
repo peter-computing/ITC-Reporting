@@ -43,7 +43,7 @@ public sealed class EditorValidationException(string message) : Exception(messag
 // ---------------------------------------------------------------------------
 // appsettings.json read/write
 // ---------------------------------------------------------------------------
-public sealed class ConfigStore(IWebHostEnvironment env, ILogger<ConfigStore> log)
+public sealed class ConfigStore(IWebHostEnvironment env, IConfiguration configuration, ILogger<ConfigStore> log)
 {
     private readonly SemaphoreSlim _lock = new(1, 1);
     private static readonly JsonDocumentOptions ReadOptions = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
@@ -100,6 +100,10 @@ public sealed class ConfigStore(IWebHostEnvironment env, ILogger<ConfigStore> lo
             var bytes = Encoding.UTF8.GetBytes(newText);
             await using (var fs = new FileStream(FilePath, FileMode.Truncate, FileAccess.Write, FileShare.Read))
                 await fs.WriteAsync(bytes);
+
+            // Load the finished file now, rather than relying only on the file watcher, which can
+            // catch the file half-written and leave the app with an empty configuration.
+            ConfigReloadGuard.ReloadNow(configuration, log);
 
             log.LogInformation("Configuration changed by {User}: {What} (backup {Backup})", who, what, Path.GetFileName(backup));
             return Hash(newText);
@@ -871,5 +875,66 @@ internal static class DirectorySearch
         foreach (var c in s)
             sb.Append(c switch { '\\' => "\\5c", '*' => "\\2a", '(' => "\\28", ')' => "\\29", '\0' => "\\00", _ => c.ToString() });
         return sb.ToString();
+    }
+}
+
+
+/// <summary>
+/// Keeps a bad configuration reload from emptying the app. ASP.NET Core reloads appsettings.json when
+/// it changes; if that read fails (file half-written, or briefly locked by antivirus, backup or an
+/// editor), it replaces the settings with nothing, and every tab disappears until the next change.
+/// After each reload this checks that the tabs are still there when the file on disk has them, and
+/// reloads again if not.
+/// </summary>
+public sealed class ConfigReloadGuard(IConfiguration configuration, IWebHostEnvironment env, ILogger<ConfigReloadGuard> log) : IHostedService
+{
+    private IDisposable? _subscription;
+    private int _checking;
+
+    public Task StartAsync(CancellationToken cancellationToken)
+    {
+        _subscription = Microsoft.Extensions.Primitives.ChangeToken.OnChange(configuration.GetReloadToken, () => _ = CheckAsync());
+        return Task.CompletedTask;
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken) { _subscription?.Dispose(); return Task.CompletedTask; }
+
+    private static bool LoadedHasTabs(IConfiguration c) => c.GetSection("LiveDashboards:Dashboards").GetChildren().Any();
+
+    private bool FileHasTabs()
+    {
+        try
+        {
+            var path = Path.Combine(env.ContentRootPath, "appsettings.json");
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            var node = System.Text.Json.Nodes.JsonNode.Parse(fs, documentOptions: new() { CommentHandling = System.Text.Json.JsonCommentHandling.Skip, AllowTrailingCommas = true });
+            var live = node?.AsObject().FirstOrDefault(p => string.Equals(p.Key, "LiveDashboards", StringComparison.OrdinalIgnoreCase)).Value as System.Text.Json.Nodes.JsonObject;
+            var tabs = live?.FirstOrDefault(p => string.Equals(p.Key, "Dashboards", StringComparison.OrdinalIgnoreCase)).Value as System.Text.Json.Nodes.JsonArray;
+            return tabs is { Count: > 0 };
+        }
+        catch { return false; }   // can't read it right now either; the retry below covers that
+    }
+
+    private async Task CheckAsync()
+    {
+        if (Interlocked.Exchange(ref _checking, 1) == 1) return;
+        try
+        {
+            for (var attempt = 1; attempt <= 10; attempt++)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(500 * attempt));
+                if (LoadedHasTabs(configuration) || !FileHasTabs()) return;
+                log.LogWarning("Settings reload came back without any tabs although appsettings.json has them (attempt {Attempt}); reloading again.", attempt);
+                ReloadNow(configuration, log);
+            }
+            log.LogError("appsettings.json has tabs but they couldn't be loaded. Check that the file is valid JSON, or recycle the app pool.");
+        }
+        finally { Interlocked.Exchange(ref _checking, 0); }
+    }
+
+    public static void ReloadNow(IConfiguration configuration, ILogger log)
+    {
+        try { (configuration as IConfigurationRoot)?.Reload(); }
+        catch (Exception ex) { log.LogWarning(ex, "Reloading settings failed"); }
     }
 }

@@ -41,6 +41,7 @@ builder.Services.AddAuthorization(o =>
 
 // ---- Dashboard editor (Editor.cs)
 builder.Services.AddSingleton<ConfigStore>();
+builder.Services.AddHostedService<ConfigReloadGuard>();      // recovers from a settings reload that came back empty
 builder.Services.AddSingleton<DraftStore>();
 
 var app = builder.Build();
