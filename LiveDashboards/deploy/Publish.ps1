@@ -3,7 +3,7 @@
     Builds LiveDashboards and produces a ready-to-deploy IIS package.
 
 .DESCRIPTION
-    Run on any machine with the .NET 8 SDK (a dev PC or build server).
+    Run on any machine with the .NET 11 SDK (a dev PC or build server).
     Output:
         out\LiveDashboards-IIS-<version>\        the package folder
             site\                                 published web app (copy this to IIS)
@@ -33,10 +33,13 @@ $siteDir = Join-Path $pkgDir "site"
 $zipPath = Join-Path $outRoot "$pkgName.zip"
 
 if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) {
-    throw "The .NET SDK was not found. Install the .NET 8 SDK from https://dotnet.microsoft.com/download/dotnet/8.0"
+    throw "The .NET SDK was not found. Install the .NET 11 SDK from https://dotnet.microsoft.com/download/dotnet/11.0"
 }
 $sdk = (& dotnet --version)
 Write-Host "Using .NET SDK $sdk"
+if ([int]($sdk.Split('.')[0]) -lt 11) {
+    throw "This app targets .NET 11, but the newest .NET SDK here is $sdk. Install the .NET 11 SDK from https://dotnet.microsoft.com/download/dotnet/11.0 (or check global.json)."
+}
 
 if (Test-Path $pkgDir)  { Remove-Item $pkgDir -Recurse -Force }
 if (Test-Path $zipPath) { Remove-Item $zipPath -Force }

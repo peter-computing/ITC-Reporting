@@ -14,8 +14,8 @@
 
     Prerequisites on the server (the script checks and tells you what's missing):
       - IIS with the "WebSocket Protocol" feature
-      - ASP.NET Core 8 Hosting Bundle
-        https://dotnet.microsoft.com/download/dotnet/8.0  (Hosting Bundle under "ASP.NET Core Runtime")
+      - ASP.NET Core 11 Hosting Bundle
+        https://dotnet.microsoft.com/download/dotnet/11.0  (Hosting Bundle under "ASP.NET Core Runtime")
 
 .PARAMETER Name
     One name for this installation. Sets, unless you pass them separately:
@@ -218,8 +218,8 @@ try {
     $ancmRegistered = [bool](Get-WebGlobalModule -Name AspNetCoreModuleV2 -ErrorAction SilentlyContinue)
 } catch { }
 if (-not $ancmFound -and -not $ancmRegistered) {
-    throw "The ASP.NET Core Module is missing. Install the ASP.NET Core 8 Hosting Bundle " +
-          "(winget install --id Microsoft.DotNet.HostingBundle.8 --exact, or https://dotnet.microsoft.com/download/dotnet/8.0), " +
+    throw "The ASP.NET Core Module is missing. Install the ASP.NET Core 11 Hosting Bundle " +
+          "(winget install --id Microsoft.DotNet.HostingBundle.11 --exact, or https://dotnet.microsoft.com/download/dotnet/11.0), " +
           "then run 'iisreset' and this script again. If it's already installed, IIS was probably added afterwards: " +
           "run the Hosting Bundle installer again and choose Repair."
 }
@@ -228,10 +228,14 @@ if ($ancmFound -and -not $ancmRegistered) {
     Write-Warn2 "run the Hosting Bundle installer again, choose Repair, then run 'iisreset'."
 }
 $runtimes = Join-Path $pf64 "dotnet\shared\Microsoft.AspNetCore.App"
-if (-not (Get-ChildItem $runtimes -Directory -Filter "8.*" -ErrorAction SilentlyContinue)) {
-    throw "ASP.NET Core 8 runtime not found in '$runtimes'. Install the ASP.NET Core 8 Hosting Bundle."
+$needMajor = 11
+$installed = @(Get-ChildItem $runtimes -Directory -ErrorAction SilentlyContinue | ForEach-Object { $_.Name })
+if (-not ($installed | Where-Object { $_ -like "$needMajor.*" -and $_ -notmatch '-' })) {
+    $have = $(if ($installed) { "Installed: " + ($installed -join ", ") + ". " } else { "" })
+    throw "ASP.NET Core $needMajor runtime not found in '$runtimes'. ${have}This version of the app needs the ASP.NET Core $needMajor Hosting Bundle " +
+          "(winget install --id Microsoft.DotNet.HostingBundle.$needMajor --exact, or https://dotnet.microsoft.com/download/dotnet/$needMajor.0), then run 'iisreset'."
 }
-Write-Ok "ASP.NET Core 8 Hosting Bundle is installed"
+Write-Ok "ASP.NET Core $needMajor Hosting Bundle is installed"
 
 # Optional IIS features. Checked by asking IIS which modules it has registered: instant, and
 # doesn't depend on Windows servicing (Get-WindowsFeature can sit at "Collecting data..." for

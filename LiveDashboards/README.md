@@ -1,6 +1,6 @@
 # LiveDashboard (multi-tab build)
 
-Read-only web dashboards on **ASP.NET Core 8 + SQL Server + SignalR**. Each **tab is its own dashboard with its own data source**: its own connection string, query, grid and detail fields, summary tiles and status colors. A tab is currency-based or not purely through its config.
+Read-only web dashboards on **ASP.NET Core 11 + SQL Server + SignalR**. Each **tab is its own dashboard with its own data source**: its own connection string, query, grid and detail fields, summary tiles and status colors. A tab is currency-based or not purely through its config.
 
 Every tab updates live, on its own refresh interval. If a tab you're not looking at changes, it gets a blue "updated" dot, and when you open it the changed rows flash. Each tab keeps its own selection, sort and filter while you switch between them.
 
@@ -14,7 +14,7 @@ SQL source C ─(every 30s)┘                          └─► "refreshed"(st
 
 ## Run it
 
-Requirements: .NET 8 SDK and SQL Server (Express, LocalDB, full SQL Server or Azure SQL).
+Requirements: .NET 11 SDK and SQL Server (Express, LocalDB, full SQL Server or Azure SQL).
 
 ```powershell
 sqlcmd -S localhost -E -i db\setup.sql     # two demo databases (skip if using your own)
@@ -33,7 +33,7 @@ The demo has two tabs, each reading from a separate database:
 ## Deploy to IIS (production)
 
 ```powershell
-.\deploy\Publish.ps1 -Version 1.0.0                         # on a PC with the .NET 8 SDK → out\LiveDashboards-IIS-1.0.0.zip
+.\deploy\Publish.ps1 -Version 1.0.0                         # on a PC with the .NET 11 SDK → out\LiveDashboards-IIS-1.0.0.zip
 # copy the zip to the IIS server, extract, then as Administrator:
 .\Install-IIS.ps1 -AllowGroups "CONTOSO\Dashboard Viewers"   # → http://server/dashboards/
 ```
@@ -325,7 +325,7 @@ Set in `LiveDashboards:Security:Roles`, or from the editor's **Security** page: 
 - **Choosing refresh intervals:** each check is one small query against that tab's source. Fast-moving operational data can use 1–2 s. Heavier views or busy production servers are better at 15–60 s. A check is never started while the previous one for the same tab is still running, so a slow source can't pile up queries.
 - **Change detection:** each source is checked independently, on its own schedule. A source that's down is logged once and retried; the other tabs keep working. For large tables, enable SQL Server Change Tracking and set that tab's `ChangeQuery` to `SELECT CHANGE_TRACKING_CURRENT_VERSION()`.
 - **Background tabs** aren't re-queried until you open them. The server only tells the browser that they changed, so many tabs stay cheap.
-- **SignalR client** loads from the jsDelivr CDN. If it's blocked, the page falls back to polling the active tab at that tab's interval (never faster than every 2 s). In that mode, tabs refresh when opened rather than showing the dot. To host the client locally: `libman install @microsoft/signalr@8.0.7 -p unpkg -d wwwroot/lib/signalr --files dist/browser/signalr.min.js`, then change the `<script src>` in `index.html`.
+- **SignalR client** loads from the jsDelivr CDN. If it's blocked, the page falls back to polling the active tab at that tab's interval (never faster than every 2 s). In that mode, tabs refresh when opened rather than showing the dot. To host the client locally: `libman install @microsoft/signalr@10.0.0 -p unpkg -d wwwroot/lib/signalr --files dist/browser/signalr.min.js`, then change the `<script src>` in `index.html`.
 - **IIS:** install the ASP.NET Core Hosting Bundle and enable the **WebSocket Protocol** feature.
 
 ## Files

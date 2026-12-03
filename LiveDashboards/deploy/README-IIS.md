@@ -2,7 +2,7 @@
 
 ## 1. Build the package (dev PC or build server)
 
-Requirements: .NET 8 SDK.
+Requirements: .NET 11 SDK.
 
 ```powershell
 .\deploy\Publish.ps1 -Version 1.0.0
@@ -22,7 +22,7 @@ From Visual Studio instead: right-click the project > **Publish** > **IIS-Folder
 ## 2. Prepare the IIS server (once)
 
 1. **IIS** with the **WebSocket Protocol** feature. The installer can add it with `-InstallMissingFeatures`.
-2. **ASP.NET Core 8 Hosting Bundle**: download it from https://dotnet.microsoft.com/download/dotnet/8.0 (it's listed under *ASP.NET Core Runtime* as *Hosting Bundle*). Run `iisreset` after installing it.
+2. **ASP.NET Core 11 Hosting Bundle**: download it from https://dotnet.microsoft.com/download/dotnet/11.0 (it's listed under *ASP.NET Core Runtime* as *Hosting Bundle*). Run `iisreset` after installing it.
 3. Optional: **Application Initialization** (IIS feature). With it, the app starts as soon as IIS starts rather than on the first visit.
 
 ## 3. Install
@@ -116,6 +116,14 @@ Older `appsettings.json` files without a `Security` section get one added; the r
 Afterwards, add your power users to **Editor** from the editor's **Security** page.
 
 > If you use `-WindowsAuth` or `-AllowGroups`, sign-in is already on; `-EnableEditor` then only adds the write permissions.
+
+## Upgrading from a .NET 8 build (1.4.0 and earlier)
+
+From 1.5.0 the app runs on **.NET 11**. .NET 8 reached end of support on November 10, 2026 and gets no more security fixes.
+
+1. **Build PC:** install the .NET 11 SDK (`winget install --id Microsoft.DotNet.SDK.11 --exact`).
+2. **IIS server:** install the ASP.NET Core 11 Hosting Bundle (`winget install --id Microsoft.DotNet.HostingBundle.11 --exact`), then run `iisreset`. It can sit alongside the .NET 8 bundle; remove that later once nothing else on the server needs it.
+3. Publish and install as usual. The installer stops with a clear message if the .NET 11 runtime is missing, before touching the site.
 
 ## 5. Updating to a new version
 
